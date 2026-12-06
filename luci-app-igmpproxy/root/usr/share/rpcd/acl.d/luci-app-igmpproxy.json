@@ -3,14 +3,23 @@
 		"description": "Grant UCI access to igmpproxy configuration and service control",
 		"read": {
 			"uci": [ "igmpproxy", "network", "firewall" ],
+			"ubus": {
+				"file": [ "read", "exec" ]
+			},
 			"file": {
 				"/var/etc/igmpproxy.conf": [ "read" ],
-				"/etc/init.d/igmpproxy status": [ "exec" ],
-				"/etc/init.d/igmpproxy restart": [ "exec" ]
+				"/tmp/etc/igmpproxy.conf": [ "read" ],
+				"/etc/init.d/igmpproxy status": [ "exec" ]
 			}
 		},
 		"write": {
-			"uci": [ "igmpproxy" ]
+			"uci": [ "igmpproxy" ],
+			"ubus": {
+				"file": [ "exec" ]
+			},
+			"file": {
+				"/etc/init.d/igmpproxy restart": [ "exec" ]
+			}
 		}
 	}
 }
