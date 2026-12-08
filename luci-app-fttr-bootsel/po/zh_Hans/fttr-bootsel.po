@@ -46,6 +46,9 @@ msgstr "环境变量状态"
 msgid "Environment volumes"
 msgstr "环境变量卷"
 
+msgid "FTTR Switch"
+msgstr "FTTR 开关"
+
 msgid "If the stored environment does not check out, U-Boot falls back to the one built into it, so a failed write can only mean that the switch did not happen."
 msgstr "已存的环境校验不过时，U-Boot 会退回它内置的那一份，因此写入失败只会表现为“没切成功”，不会让设备起不来。"
 

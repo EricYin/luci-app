@@ -10,7 +10,7 @@
 | `luci-app-pon-status` | 0.4.6-r4 | PON 光模块 + 端口速率 + 连接数概览卡片 | 状态 → 概览 | `airoha-ponctl`、`jsonfilter`、`rpcd-mod-file`、`luci-mod-status` |
 | `luci-app-igmpproxy` | 2.0-r1 | igmpproxy 的 Web 配置界面（IPv4 组播转发，纯 JS） | 服务 → IGMP Proxy | `rpcd-mod-file`、`igmpproxy` |
 | `luci-app-ledpanel` | 1.0.0-r2 | 面板 LED 控制与语义守护（PCA9555，光信号/光纤灯按原厂语义） | 系统 → 面板 LED | `rpcd`（装了 `airoha-ponctl` 则作为兜底状态源） |
-| `luci-app-fttr-bootsel` | 3.0.0-r1 | 下行 FTTR 口开关（DTB）：改写 U-Boot 的 `fit_conf`，让内核用不带下行口的设备树启动；重启生效 | 系统 → fttr状态 | `luci-base` |
+| `luci-app-fttr-bootsel` | 3.0.0-r1 | 下行 FTTR 口开关（DTB）：改写 U-Boot 的 `fit_conf`，让内核用不带下行口的设备树启动；重启生效 | 系统 → FTTR 开关 | `luci-base` |
 
 
 ---
@@ -152,7 +152,7 @@ make package/luci-app-pon-status/compile V=s
 
 ### luci-app-fttr-bootsel —— 下行 FTTR 口开关（DTB）
 
-给 **H3C HM2004-DU** 用的。页面在 **系统 → fttr状态**，两个按钮：开启 / 关闭下行 FTTR 口。
+给 **H3C HM2004-DU** 用的。页面在 **系统 → FTTR 开关**，两个按钮：开启 / 关闭下行 FTTR 口。
 切的是**设备树**：同一个 FIT 里打了两个配置，共用一份 kernel 和一份 rootfs，只差 DTB。
 
 | 配置 | DTB | `variant` | 下行口 |

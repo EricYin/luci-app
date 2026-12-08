@@ -1,6 +1,6 @@
 {
 	"admin/system/fttr-bootsel": {
-		"title": "fttr状态",
+		"title": "FTTR Switch",
 		"order": 90,
 		"action": {
 			"type": "view",
