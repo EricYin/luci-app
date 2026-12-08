@@ -10,7 +10,7 @@
 | `luci-app-pon-status` | 0.4.6-r4 | PON 光模块 + 端口速率 + 连接数概览卡片 | 状态 → 概览 | `airoha-ponctl`、`jsonfilter`、`rpcd-mod-file`、`luci-mod-status` |
 | `luci-app-igmpproxy` | 2.0-r1 | igmpproxy 的 Web 配置界面（IPv4 组播转发，纯 JS） | 服务 → IGMP Proxy | `rpcd-mod-file`、`igmpproxy` |
 | `luci-app-ledpanel` | 1.0.0-r2 | 面板 LED 控制与语义守护（PCA9555，光信号/光纤灯按原厂语义） | 系统 → 面板 LED | `rpcd`（装了 `airoha-ponctl` 则作为兜底状态源） |
-| `luci-app-fttr-bootsel` | 2.1.0-r1 | 下行 FTTR 口开关（DTB）：在两个 FIT 配置之间切换，即换设备树；重启生效 | 系统 → fttr状态 | `uboot-envtools` |
+| `luci-app-fttr-bootsel` | 3.0.0-r1 | 下行 FTTR 口开关（DTB）：改写 U-Boot 的 `fit_conf`，让内核用不带下行口的设备树启动；重启生效 | 系统 → fttr状态 | `luci-base` |
 
 
 ---
@@ -26,7 +26,7 @@ luci-app-natmode-0.1.6-r1.apk         luci-app-natmode_0.1.6-r1_all.ipk
 luci-app-pon-status-0.4.6-r4.apk      luci-app-pon-status_0.4.6-r4_all.ipk
 luci-app-igmpproxy-2.0-r1.apk         luci-app-igmpproxy_2.0-r1_all.ipk
 luci-app-ledpanel-1.0.0-r2.apk        luci-app-ledpanel_1.0.0-r2_all.ipk
-luci-app-fttr-bootsel-2.1.0-r1.apk    luci-app-fttr-bootsel_2.1.0-r1_all.ipk
+luci-app-fttr-bootsel-3.0.0-r1.apk    luci-app-fttr-bootsel_3.0.0-r1_all.ipk
 ```
 
 - **`.apk`** 给 OpenWrt **25.12 及之后**（包管理器是 apk）：
@@ -153,63 +153,106 @@ make package/luci-app-pon-status/compile V=s
 ### luci-app-fttr-bootsel —— 下行 FTTR 口开关（DTB）
 
 给 **H3C HM2004-DU** 用的。页面在 **系统 → fttr状态**，两个按钮：开启 / 关闭下行 FTTR 口。
-切换的是**设备树**：同一个 FIT 里打包了两个配置，共用一份 kernel 和一份 rootfs，只差 DTB。
+切的是**设备树**：同一个 FIT 里打了两个配置，共用一份 kernel 和一份 rootfs，只差 DTB。
+
+| 配置 | DTB | `variant` | 下行口 |
+|---|---|---|---|
+| `config-1` | `fdt-1`（34187 B） | `fttr` | 有 `ethernet-port@1`，有 `/fmcs` |
+| `an7581-h3c-hm2004-du-nofttr` | 自带 DTB（33563 B） | `no-fttr` | **没有**下行口，**没有** `/fmcs` |
+
+#### 启动参数是可读的
+
+不用猜，板子自己写在设备树里：
 
 ```text
-config-1                          → fdt-1（含 NBQ1 / fttr0 的下行口）
-an7581-h3c-hm2004-du-nofttr       → 该 DTB 里没有下行口
+/proc/device-tree/variant                       → fttr | no-fttr     （正在用的 DTB）
+/proc/device-tree/chosen/u-boot,bootconf        → config-1           （U-Boot 选中的配置）
+/proc/device-tree/chosen/u-boot,version         → 2026.07-g339ff442536a
 ```
 
-U-Boot 用 `bootm <addr>#<conf>` 选配置，而原厂脚本是 `boot_production=… && bootm $loadaddr`，
-所以首次切换会把这个脚本补成 `bootm $loadaddr$fit_conf`，之后只改 `fit_conf` 一个变量。
-`fit_conf` 为空或 `#config-1` = 带下行口，`#an7581-h3c-hm2004-du-nofttr` = 不带。
+`chosen/u-boot,bootconf` 是 `bootm` 自己写进去的，它直接说明"用哪个 DTB"是**引导器**在启动时决定的。
 
-#### 必须先在 U-Boot 控制台跑一次 `saveenv`
+#### 为什么只能改 U-Boot 环境，不能直接改 FIT
 
-这是本插件唯一的前置条件，也是实机第一次跑不通的原因：出厂设备的 `ubootenv` /
-`ubootenv2` 两个 UBI 卷**从来没被保存过**，整卷都是 `0xFF`，`fw_printenv` 读不出任何变量
-（只打一行 `Bad CRC` 然后吐出 uboot-envtools 自己的默认值）。此时任何"切 FIT 配置"都无从下手。
-
-更关键的是：**不能拿 Linux 去创建这份环境**。实测（用两个临时文件模拟空卷）：
+配置表就在 `fit` 卷头部 4 KB（`FIT` 的 FDT 只有 4096 字节，`/configurations/default = config-1`），
+逻辑上改它最直接，但实机上行不通：
 
 ```text
-$ fw_setenv foo bar
-Warning: Bad CRC, using default environment
-$ fw_printenv | head -3
-bootcmd=run distro_bootcmd        ← uboot-envtools 编译进去的默认值
-bootdelay=2
-loadaddr=0x0                      ← 不是这块板的 loadaddr
+# 运行中的 rootfs 就是这个卷里的一个子镜像
+$ dmesg | grep ubiblock
+block ubiblock0_4: mapped 1 uImage.FIT filesystem sub-image as /dev/fit0
+
+$ ubiupdatevol /dev/ubi0_4 fit.bin
+ubiupdatevol: cannot start volume "/dev/ubi0_4" update
+              error 16 (Resource busy)          # 内核 2 个持有者
+
+$ dd if=x of=/dev/ubi0_4 ...                   # 直接写字符设备
+dd: error writing '/dev/ubi0_4': Operation not permitted
 ```
 
-也就是说 `fw_setenv` 在 CRC 无效时会用**它自己的**默认环境当底稿写出一份"合法"的环境，
-`bootcmd` 变成 `run distro_bootcmd`、`loadaddr` 变成 `0x0`，设备直接起不来。
-所以插件在检测到两个卷都是空的、或 CRC 无效时**一律拒绝写入**，并提示：
+`/dev/root` 就是 `/dev/fit0`，即正在运行的 squashfs。**卷被内核锁住，运行期改不了**。
+所以唯一可写的决策点只剩引导器读的那份环境变量。
 
-> 请在 U-Boot 控制台执行一次 `saveenv`，然后刷新本页。
+#### 环境变量的格式（踩过两个坑）
 
-`saveenv` 会把引导器当前生效的内置默认环境（`bootcmd`、`boot_production`、`ubi_read_production`、
-`loadaddr`、bootmenu 等一整套）原样写进两个卷并带上正确的 crc/flags，冗余双份立即可用。
-这之后本页的开关就一直可用，重启、升级都不影响。
+U-Boot 这一版（`env/ubi.c` + `env/common.c`）的布局：
 
-#### 实现要点
+```text
+[u32 crc32(data), 小端][u8 flags][data, NUL 分隔, 右侧补 0x00]
+CONFIG_ENV_SIZE = 0x1f000 = 126976 = 1 个 UBI 擦除块；ENV_SIZE = 0x1f000 - 5
+一个拷贝在 ubootenv，另一个在 ubootenv2
+```
 
-- `/etc/fw_env.config` 由插件按实际卷生成两行，尺寸直接取卷的 `data_bytes`
-  （本机 = 126976 = `0x1f000`），没有"试尺寸"的猜测：
-  `/dev/ubi0_1 0x0 126976 126976 1` + `/dev/ubi0_2 0x0 126976 126976 1`。
-  单行配置会让 `fw_setenv` 写出没有 flags 字节的镜像，引导器校验 CRC 必失败。
-- 空卷判定不用 `od`（默认镜像里没有），用 `dd 4 字节 | tr -d '\377' | wc -c = 0`。
-- 有效环境判定看 `fw_printenv` 是否报 `Bad CRC`，不看退出码——它坏 CRC 时也返回 0。
-- `boot_production` 只补一次：已经是 `$fit_conf` 就跳过；不是 an758x 原厂脚本则拒绝改。
-- 切换前确认目标配置真的在 FIT 里：FIT 的 FDT 在卷首，前 32 KiB `strings` 就够，
-  找不到 `an7581-h3c-hm2004-du-nofttr` 就拒绝（否则设备会停在引导器提示符）。
-- 所有 `fw_printenv` / `fw_setenv` 都套 `timeout 5`，避免 rpcd 卡死。
-- 写入后回读校验。**只改 Linux 侧数据通路**：FPGA 与下行光口由引导器初始化，两种配置下都保持上电。
+1. **CRC 只算 data，不含 flags 字节**。`env_export()` 是
+   `env_out->crc = crc32(0, env_out->data, ENV_SIZE)`，之后才写 `env_out->flags`。
+   按常规 gettext/主线的习惯把 flags 也算进 CRC，就差一个字节，U-Boot 会静默退回内置环境
+   ——第一次实测就是这样：机器照常启动，但 `bootconf` 还是 `config-1`。
+2. **`fw_printenv` / `fw_setenv` 读不了这个卷**（`Warning: end of data on ubi volume` → `Bad CRC`）。
+   所以插件完全不碰 uboot-envtools：读变量用 `dd | tr '\0' '\n'` 直接从卷里取文本，
+   写就用 `ubiupdatevol` 整卷写预先做好的镜像。
 
-#### 实机状态
+镜像内容不是编的，是**从 U-Boot 源码逐字还原**的（同一 commit `339ff442536a`）：
 
-应用已部署到 HM2004-DU 并验证：当前设备 `reason=env-blank`，开启/关闭都会明确返回
-`env-blank` 并拒绝写入（0.19 s 返回）；`/etc/fw_env.config` 已按实际卷生成。写路径
-（`fw_setenv`）没有在真机上执行——在环境未初始化时执行它正是上面那个会毁引导环境的分支。
+```text
+board/airoha/an7581/an7581_h3c_hm2004-du.env    ← CONFIG_ENV_SOURCE_FILE
+include/env/airoha/an758x.env                    ← 串口/网络/Web recovery
+include/env/airoha/an758x-ubi.env                ← ubi 生命周期 + bootmenu
+```
+
+只改两处：`boot_production` 末尾接上 `$fit_conf`（`booti $loadaddr$fit_conf` 之于 `bootm`），
+再加一行 `fit_conf`。生成脚本在 `tools/mkenv.py`，48 个变量、3190 字节正文，产物可复现。
+
+#### 写坏了也不会变砖
+
+U-Boot 拿到的环境只要 CRC 不过，就**退回它自己内置的那一份**（也就是出厂状态）。所以
+"写坏"的唯一后果是"这次没切成功"，板子照常启动；`boot_ubi` 里还有一条
+`run boot_production ; echo ... ; run boot_recovery`，`boot_recovery=httpd dhcp` +
+`httpd_ipaddr=192.168.0.1` 是兜底的 Web recovery。
+
+#### 实机验证（192.168.1.1，HM2004-DU）
+
+```text
+写 fit_conf=#config-1                     → 重启 → variant=fttr      fttr0 在    bootconf=config-1
+写 fit_conf=#an7581-h3c-hm2004-du-nofttr  → 重启 → variant=no-fttr   fttr0..16 全消失
+                                                                     bootconf=an7581-h3c-hm2004-du-nofttr
+再写回 #config-1                          → 重启 → variant=fttr      fttr0 回来
+```
+
+`ubus call fttr-bootsel set_mode '{"mode":"off"}'` 往返 0.54 s（两个卷各 124 KB），
+页面状态卡会显示"重启后生效"。UI 与接口：
+
+```sh
+ubus call fttr-bootsel status     # variant / bootconf / env / fit_conf / selected / wired / applied
+ubus call fttr-bootsel set_mode '{"mode":"off"}'   # on | off
+```
+
+#### 依赖与升级
+
+依赖只有 `luci-base`；`uboot-envtools` 不再需要（`fw_setenv` 那条路已废弃）。
+2.x 装在设备上的 `/etc/init.d/fttr-bootsel`、`/usr/libexec/fttr-bootsel-env`、
+`/etc/fw_env.config` 都可以直接删。包名、菜单键、ACL 键、ubus 对象名都没动，可以原地升级。
+
+> 只消失 Linux 侧的数据通路。FMCS FPGA 与下行激光由引导器初始化，两种配置下都保持上电。
 
 ## 自动构建
 

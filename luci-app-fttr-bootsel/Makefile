@@ -5,24 +5,26 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=luci-app-fttr-bootsel
-PKG_VERSION:=2.1.0
+PKG_VERSION:=3.0.0
 PKG_RELEASE:=1
 PKG_LICENSE:=Apache-2.0
 
 LUCI_TITLE:=FTTR downstream port switch (DTB) for the H3C HM2004-DU
-LUCI_DESCRIPTION:=Selects between the FTTR and no-FTTR FIT configuration of \
-	the same image, i.e. switches the device tree the kernel boots with.
+LUCI_DESCRIPTION:=Points U-Boot at the no-FTTR FIT configuration, i.e. switches \
+	the device tree the kernel boots with, so the downstream port is neither \
+	described nor created. Takes effect on the next boot.
 LUCI_URL:=https://github.com/qwe-qaq/luci-app
-# The package name is kept from the earlier boot-selector version so that the
-# package can be upgraded in place and keeps its menu key, ACL key and ubus
-# object.  Everything it ships is still namespaced to fttr-bootsel, so it does
-# not collide with luci-app-fttr (the FTTR management UI) or with its "fttr"
-# ubus object.
+# The package keeps the name of the earlier boot-selector version so it upgrades
+# in place and keeps its menu key, ACL key and ubus object.  Everything it ships
+# is namespaced to fttr-bootsel and does not collide with luci-app-fttr (the
+# FTTR management UI) or its "fttr" ubus object.
 #
-# luci-base: the view is a LuCI JS view (view/rpc/ui/dom), luci.mk does not
-# add it implicitly.  uboot-envtools: fw_printenv/fw_setenv, used to point the
-# bootloader at the other FIT configuration.
-LUCI_DEPENDS:=+luci-base +uboot-envtools
+# luci-base is the only dependency: the view is a LuCI JS view, and the switch
+# needs nothing beyond ubiupdatevol from mtd-utils, which every image ships.
+# uboot-envtools is deliberately NOT used - its fw_printenv cannot read the
+# redundant environment used here ("end of data on ubi volume"), so the backend
+# reads the variable text straight off the volume and writes whole env images.
+LUCI_DEPENDS:=+luci-base
 LUCI_PKGARCH:=all
 
 include $(TOPDIR)/feeds/luci/luci.mk

@@ -24,14 +24,13 @@ var callReboot = rpc.declare({
 });
 
 var ERROR = {
-	'env-blank': _('The U-Boot environment has never been saved on this device: both ubootenv volumes are still empty. Run saveenv once in the U-Boot console, then reopen this page. Do not let Linux create the environment - fw_setenv would fill in the uboot-envtools default environment and the board would no longer boot.'),
-	'env-missing': _('One of the two ubootenv UBI volumes is missing, so no redundant environment can be written.'),
-	'env-bad': _('The U-Boot environment cannot be read with the current /etc/fw_env.config. Refusing to write so that a valid copy is not overwritten.'),
-	'no-envtools': _('uboot-envtools is not installed: fw_printenv / fw_setenv are missing.'),
-	'conf-missing': _('The no-FTTR configuration was not found in the running FIT. Flashing an image without it and switching would leave the board at the bootloader prompt, so the switch was refused.'),
-	'patch-failed': _('Patching boot_production failed.'),
-	'write-failed': _('Writing the U-Boot environment failed; the previously active copy is still valid.'),
-	'unknown-script': _('boot_production is not the an758x stock script, so it is not safe to patch automatically.'),
+	'volumes-missing': _('The ubootenv / ubootenv2 UBI volumes are missing, so there is nowhere to store the selection.'),
+	'volume-set-missing': _('The fit UBI volume is missing.'),
+	'image-missing': _('The environment image shipped with this package is missing.'),
+	'image-bad': _('The environment image shipped with this package has the wrong size.'),
+	'conf-missing': _('One of the two FIT configurations was not found in the running FIT. Writing a selection that does not exist would leave the board at the bootloader prompt, so it was refused.'),
+	'write-failed': _('Writing the U-Boot environment failed. The previously stored copy is still valid, so the board keeps booting the way it does now.'),
+	'verify-failed': _('The environment was written but does not read back as expected; nothing else was changed.'),
 	'invalid-mode': _('Invalid mode.'),
 	'unknown-method': _('Unknown method.')
 };
@@ -179,11 +178,10 @@ function mono(text) {
 }
 
 function renderPage(data, handlers) {
-	var on = (data.running === 'fttr');
-	var switchable = (data.capable === true || data.capable === 1 || data.capable === '1');
-	var pending = (data.pending === true || data.pending === 1);
-	var wantOn = (data.mode_env === 'fttr');
-	var wantOff = (data.mode_env === 'nofttr');
+	var on = (data.variant === 'fttr');
+	var ready = (data.ready === true || data.ready === 1 || data.ready === '1');
+	var applied = (data.applied === true || data.applied === 1 || data.applied === '1');
+	var pending = ready && (data.selected === 'on' || data.selected === 'off') && !applied;
 
 	var hero = E('div', {
 		'class': 'fttr-hero ' + (on ? 'fttr-hero--on' : 'fttr-hero--off') +
@@ -193,36 +191,38 @@ function renderPage(data, handlers) {
 			E('div', { 'class': 'fttr-hero__label' }, [ _('Downstream FTTR port') ]),
 			E('div', { 'class': 'fttr-hero__value' }, [
 				E('span', {}, [ on ? _('Present') : _('Absent') ]),
-				on ? badge(data.running, 'on') : badge(data.running, 'plain'),
+				badge(data.variant || _('unknown'), on ? 'on' : 'plain'),
 				pending ? badge(_('Takes effect after reboot'), 'warn') : E('span', {})
 			]),
 			E('div', { 'class': 'fttr-hero__hint' }, [
 				on
-					? _('Booted with config-1: the DTB describes the downstream port, so the kernel created fttr0.')
-					: _('Booted with the no-FTTR configuration: the DTB has no downstream port, so there is no fttr0 at all.')
+					? _('Booted with config-1: the device tree describes the downstream port, so the kernel created fttr0.')
+					: _('Booted with the no-FTTR configuration: the device tree has no downstream port, so there is no fttr0 at all.')
 			])
 		])
 	]);
 
 	var btnOn = E('button', {
 		'class': 'btn cbi-button cbi-button-apply',
-		'disabled': (!switchable || wantOn) ? '' : null,
+		'disabled': (!ready || data.selected === 'on') ? '' : null,
 		'click': function(ev) { ev.preventDefault(); return handlers.set('on'); }
 	}, [ _('Turn on') ]);
 
 	var btnOff = E('button', {
 		'class': 'btn cbi-button cbi-button-reset',
-		'disabled': (!switchable || wantOff) ? '' : null,
+		'disabled': (!ready || data.selected === 'off') ? '' : null,
 		'click': function(ev) { ev.preventDefault(); return handlers.set('off'); }
 	}, [ _('Turn off') ]);
 
-	var note = switchable
-		? (pending
-			? _('The bootloader will use the selected configuration on the next boot.')
-			: (wantOn || wantOff)
-				? _('The bootloader already selects this configuration; nothing to do.')
-				: _('The switch rewrites one U-Boot variable; the configuration is chosen at boot time, so a reboot is required.'))
-		: _('Unavailable') + ': ' + (ERROR[data.reason] || data.reason);
+	var note;
+	if (!ready)
+		note = _('Unavailable') + ': ' + (ERROR[data.reason] || data.reason);
+	else if (pending)
+		note = _('The bootloader will use the selected configuration on the next boot.');
+	else if (data.selected === 'unknown')
+		note = _('The selection in the U-Boot environment is neither configuration; pick one below.');
+	else
+		note = _('The configuration in effect already matches the selection.');
 
 	var actions = E('div', { 'class': 'fttr-actions' }, [
 		btnOn,
@@ -230,18 +230,25 @@ function renderPage(data, handlers) {
 		E('div', { 'class': 'fttr-actions__note' }, [ note ])
 	]);
 
+	var envLabel = {
+		'ok': _('already stored, will be rewritten'),
+		'seed': _('blank or unknown: the first switch installs the stock environment'),
+		'missing': _('volumes not found')
+	}[data.env] || data.env;
+
 	var diag = rows([
-		[ _('Bootloader selection'), mono('fit_conf=' + (data.fit_conf || _('(empty)'))) ],
-		[ _('Boot script'), mono(data.script) ],
-		[ _('boot_production'), mono(data.boot_production || _('(unreadable)')) ],
-		[ _('Environment volumes'), mono(data.volumes) ],
-		[ _('Environment size'), mono(data.env_size + (isNaN(Number(data.env_size)) ? '' : ' (0x' + Number(data.env_size).toString(16) + ')')) ],
-		[ _('Configurations'), mono(data.conf_fttr + ' / ' + data.conf_nofttr) ]
+		[ _('Device tree in use'), mono((data.variant || '?') + '  (' + (data.bootconf || _('(unreported)')) + ')') ],
+		[ _('Selection for next boot'), mono('fit_conf=' + (data.fit_conf || _('(empty)')) + (data.wired ? '' : '  [' + _('boot script not wired') + ']')) ],
+		[ _('Environment volumes'), mono(data.volumes + '  ' + data.env_size + ' B each') ],
+		[ _('Environment state'), mono(envLabel) ],
+		[ _('Configurations in the FIT'), mono(data.conf_on + ' / ' + data.conf_off) ]
 	]);
 
 	var notes = E('ul', { 'class': 'fttr-notes' }, [
-		E('li', {}, [ _('Both configurations ship in the same FIT and share one kernel and one rootfs; only the device tree differs.') ]),
-		E('li', {}, [ _('Switching is done in the bootloader, so it always needs a reboot. Nothing is written to the FIT itself.') ]),
+		E('li', {}, [ _('Both configurations are packed into the same FIT and share one kernel and one rootfs; only the device tree differs.') ]),
+		E('li', {}, [ _('Switching rewrites the U-Boot environment, which is read at boot time, so a reboot is required. Nothing is written to the FIT itself.') ]),
+		E('li', {}, [ _('The FIT volume is mapped read-only while the system runs (it carries the running rootfs), so the configuration cannot be changed in place from Linux.') ]),
+		E('li', {}, [ _('If the stored environment does not check out, U-Boot falls back to the one built into it, so a failed write can only mean that the switch did not happen.') ]),
 		E('li', {}, [ _('Only the Linux data path disappears. The FMCS FPGA and the downstream laser are initialised by the bootloader and stay powered either way.') ])
 	]);
 
