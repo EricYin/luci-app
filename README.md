@@ -10,7 +10,7 @@
 | `luci-app-pon-status` | 0.4.6-r4 | PON 光模块 + 端口速率 + 连接数概览卡片 | 状态 → 概览 | `airoha-ponctl`、`jsonfilter`、`rpcd-mod-file`、`luci-mod-status` |
 | `luci-app-igmpproxy` | 2.0-r1 | igmpproxy 的 Web 配置界面（IPv4 组播转发，纯 JS） | 服务 → IGMP Proxy | `rpcd-mod-file`、`igmpproxy` |
 | `luci-app-ledpanel` | 1.0.0-r2 | 面板 LED 控制与语义守护（PCA9555，光信号/光纤灯按原厂语义） | 系统 → 面板 LED | `rpcd`（装了 `airoha-ponctl` 则作为兜底状态源） |
-| `luci-app-fttr-bootsel` | 3.0.0-r1 | 下行 FTTR 口开关（DTB）：改写 U-Boot 的 `fit_conf`，让内核用不带下行口的设备树启动；重启生效 | 系统 → FTTR 开关 | `luci-base` |
+| `luci-app-fttr-bootsel` | 3.1.0-r1 | 下行 FTTR 口开关（DTB）：用 `fw_setenv` 改 U-Boot 的 `fit_conf`，让内核用不带下行口的设备树启动；重启生效 | 系统 → FTTR 开关 | `luci-base`、`uboot-envtools` |
 
 
 ---
@@ -26,7 +26,7 @@ luci-app-natmode-0.1.6-r1.apk         luci-app-natmode_0.1.6-r1_all.ipk
 luci-app-pon-status-0.4.6-r4.apk      luci-app-pon-status_0.4.6-r4_all.ipk
 luci-app-igmpproxy-2.0-r1.apk         luci-app-igmpproxy_2.0-r1_all.ipk
 luci-app-ledpanel-1.0.0-r2.apk        luci-app-ledpanel_1.0.0-r2_all.ipk
-luci-app-fttr-bootsel-3.0.0-r1.apk    luci-app-fttr-bootsel_3.0.0-r1_all.ipk
+luci-app-fttr-bootsel-3.1.0-r1.apk    luci-app-fttr-bootsel_3.1.0-r1_all.ipk
 ```
 
 - **`.apk`** 给 OpenWrt **25.12 及之后**（包管理器是 apk）：
@@ -193,34 +193,70 @@ dd: error writing '/dev/ubi0_4': Operation not permitted
 `/dev/root` 就是 `/dev/fit0`，即正在运行的 squashfs。**卷被内核锁住，运行期改不了**。
 所以唯一可写的决策点只剩引导器读的那份环境变量。
 
-#### 环境变量的格式（踩过两个坑）
+#### 环境变量是怎么存的、怎么改的
 
-U-Boot 这一版（`env/ubi.c` + `env/common.c`）的布局：
-
-```text
-[u32 crc32(data), 小端][u8 flags][data, NUL 分隔, 右侧补 0x00]
-CONFIG_ENV_SIZE = 0x1f000 = 126976 = 1 个 UBI 擦除块；ENV_SIZE = 0x1f000 - 5
-一个拷贝在 ubootenv，另一个在 ubootenv2
-```
-
-1. **CRC 只算 data，不含 flags 字节**。`env_export()` 是
-   `env_out->crc = crc32(0, env_out->data, ENV_SIZE)`，之后才写 `env_out->flags`。
-   按常规 gettext/主线的习惯把 flags 也算进 CRC，就差一个字节，U-Boot 会静默退回内置环境
-   ——第一次实测就是这样：机器照常启动，但 `bootconf` 还是 `config-1`。
-2. **`fw_printenv` / `fw_setenv` 读不了这个卷**（`Warning: end of data on ubi volume` → `Bad CRC`）。
-   所以插件完全不碰 uboot-envtools：读变量用 `dd | tr '\0' '\n'` 直接从卷里取文本，
-   写就用 `ubiupdatevol` 整卷写预先做好的镜像。
-
-镜像内容不是编的，是**从 U-Boot 源码逐字还原**的（同一 commit `339ff442536a`）：
+这块板的 U-Boot（`configs/an7581_h3c_hm2004-du_defconfig`，v2026.10）这样配：
 
 ```text
-board/airoha/an7581/an7581_h3c_hm2004-du.env    ← CONFIG_ENV_SOURCE_FILE
-include/env/airoha/an758x.env                    ← 串口/网络/Web recovery
-include/env/airoha/an758x-ubi.env                ← ubi 生命周期 + bootmenu
+CONFIG_ENV_IS_IN_UBI=y
+CONFIG_ENV_UBI_VOLUME="ubootenv"
+CONFIG_ENV_UBI_VOLUME_REDUND="ubootenv2"
+CONFIG_ENV_REDUNDANT=y                  # 两份，各占一个 UBI 卷
+CONFIG_ENV_SIZE=0x1f000                 # 126976 = 1 个擦除块
+CONFIG_ENV_DEFAULT_ENV_TEXT_FILE="defenvs/an7581_h3c_hm2004-du_env"
 ```
 
-只改两处：`boot_production` 末尾接上 `$fit_conf`（`booti $loadaddr$fit_conf` 之于 `bootm`），
-再加一行 `fit_conf`。生成脚本在 `tools/mkenv.py`，48 个变量、3190 字节正文，产物可复现。
+每个卷里是一个 `env_t`：
+
+```text
+[u32 crc32(data), 小端][u8 serial][data, NUL 分隔, 右侧补 0x00]
+```
+
+- **CRC 只算 data**，从第 5 字节开始：`env/common.c` 里是
+  `env_out->crc = crc32(0, env_out->data, ENV_SIZE)`，`flags` 是之后才写的。
+- **那个字节是序号，不是开关**：`env_export()` 每次 `env_out->flags = ++env_flags`，
+  启动时 `env_check_redund()` 比两份序号，**大者胜**，相同则取 `ubootenv`。
+  所以"写哪一份"不是随意的，序号不涨就等于没切。
+
+`saveenv` 的实际动作（`env/ubi.c: env_ubi_save`）是：`env_export()` 出一份完整镜像，
+然后 `ubi_volume_write()` 把**整个 126976 字节**写进**当前没在用的那个卷**。UBI 动态卷
+不支持部分写，所以"整卷写"本来就是 U-Boot 唯一的写法；区别只在于内容该从哪来。
+
+#### 所以不写死镜像，改用 fw_setenv
+
+`uboot-envtools` 里的 `fw_printenv` / `fw_setenv` 就是 `tools/env/fw_env.c` 编出来的，
+和这块板的 U-Boot 同一棵树，`fw_setenv` 走的是同一条路（`dev_target = !dev_current`，
+写备用卷、序号 +1）。用它改环境变量，比塞一份预制镜像好在：
+
+| | 写预制镜像 | `fw_setenv` |
+| --- | --- | --- |
+| 改动范围 | 整个环境，48 个变量全被替换 | 只改 `fit_conf` 一个 |
+| `bootdelay` / bootmenu / ethaddr 等 | 被覆盖回出厂值 | 原样保留 |
+| 序号 | 固定 0，两份相等 | 递增，和 `saveenv` 一致 |
+| 断电 | 两个卷都要重写，中途断了风险翻倍 | 只写备用卷，原来那份仍可启动 |
+
+之前试 `fw_printenv` 报 `Warning: end of data on ubi volume`，原因是 `/etc/fw_env.config`
+少写了第四列。这个文件是 `<设备> <偏移> <环境大小> <擦除块大小>`，UBI 卷必须给第四列，
+否则 `fw_env` 拿 0 做除数，直接回一句 `Environment does not fit into available sectors`：
+
+```text
+/dev/ubi0:ubootenv 0x0 0x1f000 0x1f000
+/dev/ubi0:ubootenv2 0x0 0x1f000 0x1f000
+```
+
+设备名写成 `/dev/ubi0:卷名`，`fw_env` 会去 `/sys/class/ubi` 里按名字找卷号，卷序变了也不受影响。
+这份配置随包安装（`root/etc/fw_env.config`）。
+
+`ubootenv` / `ubootenv2` 两份 `env-on.bin` / `env-off.bin` 还留在包里，但只在一种情况下用：
+环境变量里 `boot_production` 既没引用 `$fit_conf` 也没引用 `$bootconf`（很老的固件），
+没有变量可改，这时才整卷写一份带 `fit_conf` 的出厂环境，把启动脚本接上。
+生成脚本仍在 `tools/mkenv.py`，产物可复现。
+
+#### 两种写法都能开机：`fit_conf` 与 `bootconf`
+
+装在这台机器上的固件用 `bootm $loadaddr$fit_conf` + `fit_conf=#config-1`；
+当前 U-Boot 源码里的默认环境已经改成 `bootm $loadaddr#$bootconf` + `bootconf=config-1`。
+后端读 `boot_production` 判断引用的是哪一个，再决定变量名和要不要带 `#`，两种固件都能用。
 
 #### 写坏了也不会变砖
 
@@ -232,13 +268,11 @@ U-Boot 拿到的环境只要 CRC 不过，就**退回它自己内置的那一份
 #### 实机验证（192.168.1.1，HM2004-DU）
 
 ```text
-写 fit_conf=#config-1                     → 重启 → variant=fttr      fttr0 在    bootconf=config-1
-写 fit_conf=#an7581-h3c-hm2004-du-nofttr  → 重启 → variant=no-fttr   fttr0..16 全消失
-                                                                     bootconf=an7581-h3c-hm2004-du-nofttr
-再写回 #config-1                          → 重启 → variant=fttr      fttr0 回来
+set_mode on  → 重启 → variant=fttr      fttr0 在（17 个网口）  bootconf=config-1
+set_mode off → 重启 → variant=no-fttr   fttr0..16 全消失        bootconf=an7581-h3c-hm2004-du-nofttr
 ```
 
-`ubus call fttr-bootsel set_mode '{"mode":"off"}'` 往返 0.54 s（两个卷各 124 KB），
+写入走 `fw_setenv`，一次 0.30 s；48 个变量里其余 47 个原样保留，只有 `fit_conf` 换了值，
 页面状态卡会显示"重启后生效"。UI 与接口：
 
 ```sh
@@ -248,9 +282,9 @@ ubus call fttr-bootsel set_mode '{"mode":"off"}'   # on | off
 
 #### 依赖与升级
 
-依赖只有 `luci-base`；`uboot-envtools` 不再需要（`fw_setenv` 那条路已废弃）。
-2.x 装在设备上的 `/etc/init.d/fttr-bootsel`、`/usr/libexec/fttr-bootsel-env`、
-`/etc/fw_env.config` 都可以直接删。包名、菜单键、ACL 键、ubus 对象名都没动，可以原地升级。
+依赖 `luci-base` + `uboot-envtools`（3.0.0 一度不依赖它，3.1.0 起改回用它）。
+包内自带 `/etc/fw_env.config`，装包即生效；2.x 遗留的 `/etc/init.d/fttr-bootsel`、
+`/usr/libexec/fttr-bootsel-env` 可以直接删。包名、菜单键、ACL 键、ubus 对象名都没动，可以原地升级。
 
 > 只消失 Linux 侧的数据通路。FMCS FPGA 与下行激光由引导器初始化，两种配置下都保持上电。
 

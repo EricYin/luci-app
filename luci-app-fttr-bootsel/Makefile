@@ -5,7 +5,7 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=luci-app-fttr-bootsel
-PKG_VERSION:=3.0.0
+PKG_VERSION:=3.1.0
 PKG_RELEASE:=1
 PKG_LICENSE:=Apache-2.0
 
@@ -19,12 +19,12 @@ LUCI_URL:=https://github.com/qwe-qaq/luci-app
 # is namespaced to fttr-bootsel and does not collide with luci-app-fttr (the
 # FTTR management UI) or its "fttr" ubus object.
 #
-# luci-base is the only dependency: the view is a LuCI JS view, and the switch
-# needs nothing beyond ubiupdatevol from mtd-utils, which every image ships.
-# uboot-envtools is deliberately NOT used - its fw_printenv cannot read the
-# redundant environment used here ("end of data on ubi volume"), so the backend
-# reads the variable text straight off the volume and writes whole env images.
-LUCI_DEPENDS:=+luci-base
+# luci-base brings the view, uboot-envtools brings fw_setenv / fw_printenv,
+# which carry tools/env/fw_env.c from the same U-Boot tree this board runs.
+# They edit the environment the way saveenv does - one variable, written to the
+# inactive copy with a bumped serial - instead of replacing the whole blob.
+# The config file they need is shipped by this package (root/etc/fw_env.config).
+LUCI_DEPENDS:=+luci-base +uboot-envtools
 LUCI_PKGARCH:=all
 
 include $(TOPDIR)/feeds/luci/luci.mk

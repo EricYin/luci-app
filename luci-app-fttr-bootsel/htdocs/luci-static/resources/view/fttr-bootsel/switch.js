@@ -25,6 +25,7 @@ var callReboot = rpc.declare({
 
 var ERROR = {
 	'volumes-missing': _('The ubootenv / ubootenv2 UBI volumes are missing, so there is nowhere to store the selection.'),
+	'env-tools-missing': _('uboot-envtools is not installed, so the environment cannot be read or written.'),
 	'volume-set-missing': _('The fit UBI volume is missing.'),
 	'image-missing': _('The environment image shipped with this package is missing.'),
 	'image-bad': _('The environment image shipped with this package has the wrong size.'),
@@ -409,17 +410,24 @@ function renderPage(data, handlers) {
 	parts.push(E('h3', { 'class': 'fttr-section' }, [ _('Switch configuration') ]), formCard);
 
 	var envLabel = {
-		'ok': _('already stored, will be rewritten'),
-		'seed': _('blank or unknown: the first switch installs the stock environment'),
-		'missing': _('volumes not found')
+		'ok': _('valid, in use'),
+		'default': _('bad CRC: U-Boot is using the environment built into it'),
+		'seed': _('valid but not wired to the boot script'),
+		'missing': _('volumes not found'),
+		'missing-tools': _('uboot-envtools is not installed')
 	}[data.env] || data.env;
+
+	var methodLabel = (data.method === 'env')
+		? _('fw_setenv, one variable only')
+		: _('stock environment image');
 
 	parts.push(
 		E('h3', { 'class': 'fttr-section' }, [ _('Boot diagnostics') ]),
 		E('div', { 'class': 'fttr-card fttr-card--flush' }, [
 			table([
 				[ _('Device tree in use'), mono((data.variant || '?') + '  (' + (data.bootconf || _('(unreported)')) + ')') ],
-				[ _('Selection for next boot'), mono('fit_conf=' + (data.fit_conf || _('(empty)')) + (data.wired ? '' : '  [' + _('boot script not wired') + ']')) ],
+				[ _('Selection for next boot'), mono((data.envvar || 'fit_conf') + '=' + (data.fit_conf || _('(empty)')) + (data.wired ? '' : '  [' + _('boot script not wired') + ']')) ],
+				[ _('Edit method'), mono(methodLabel) ],
 				[ _('Environment volumes'), mono(data.volumes + '  ' + data.env_size + ' B each') ],
 				[ _('Environment state'), mono(envLabel) ],
 				[ _('Configurations in the FIT'), mono(data.conf_on + ' / ' + data.conf_off) ]
@@ -432,7 +440,8 @@ function renderPage(data, handlers) {
 		E('div', { 'class': 'fttr-card' }, [
 			E('ul', { 'class': 'fttr-notes' }, [
 				E('li', {}, [ _('Both configurations are packed into the same FIT and share one kernel and one rootfs; only the device tree differs.') ]),
-				E('li', {}, [ _('Switching rewrites the U-Boot environment, which is read at boot time, so a reboot is required. Nothing is written to the FIT itself.') ]),
+				E('li', {}, [ _('The switch changes one variable in the U-Boot environment, which is read at boot time, so a reboot is required. Nothing is written to the FIT itself.') ]),
+				E('li', {}, [ _('The write goes through fw_setenv, the same code U-Boot\'s saveenv uses: only the selected variable changes, and it lands in the spare copy, so the previous one stays as a fallback.') ]),
 				E('li', {}, [ _('The FIT volume is mapped read-only while the system runs (it carries the running rootfs), so the configuration cannot be changed in place from Linux.') ]),
 				E('li', {}, [ _('If the stored environment does not check out, U-Boot falls back to the one built into it, so a failed write can only mean that the switch did not happen.') ])
 			])

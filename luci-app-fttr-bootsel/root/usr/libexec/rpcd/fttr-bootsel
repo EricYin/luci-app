@@ -9,6 +9,8 @@
 #   fit_conf=#config-1                     -> fdt-1, describes the downstream port
 #   fit_conf=#an7581-h3c-hm2004-du-nofttr  -> no downstream port at all
 #
+# (a newer U-Boot spells the same thing bootconf=config-1, see env_var() below.)
+#
 # Both configurations ship in the same FIT and share one kernel and one rootfs,
 # so selecting a configuration is exactly selecting a DTB.  U-Boot reports the
 # one it used in /proc/device-tree/chosen/u-boot,bootconf, and the running one
@@ -20,18 +22,36 @@
 # and ubiupdatevol refuses it with "resource busy" (2 users).  So the only
 # writable place for the boot decision is the environment.
 #
-# Environment encoding, verified against this U-Boot's source and on the board:
+# The board's U-Boot (configs/an7581_h3c_hm2004-du_defconfig) stores it like
+# this:
 #
-#   [u32 crc32(data), little endian][u8 flags][data, NUL separated, zero padded]
+#   CONFIG_ENV_IS_IN_UBI=y
+#   CONFIG_ENV_UBI_VOLUME="ubootenv"
+#   CONFIG_ENV_UBI_VOLUME_REDUND="ubootenv2"
+#   CONFIG_ENV_REDUNDANT=y
+#   CONFIG_ENV_SIZE=0x1f000
 #
-# one copy in ubootenv and one in ubootenv2, each CONFIG_ENV_SIZE = 0x1f000
-# bytes (exactly one UBI eraseblock here).  Two details mattered:
-#   * this U-Boot computes the CRC over the data area only and sets the flags
-#     byte afterwards (env/common.c: crc32(0, e->data, ENV_SIZE)), so the CRC
-#     starts at byte 5, not byte 4;
-#   * uboot-envtools' fw_printenv/fw_setenv cannot read these volumes here
-#     ("end of data on ubi volume"), so this app never calls them - it reads
-#     the variable text straight off the volume and writes whole images.
+# so it is two copies of env_t, one per UBI volume:
+#
+#   [u32 crc32(data), little endian][u8 serial][data, NUL separated, zero padded]
+#
+# `serial` is not a flag: env/common.c does `env_out->flags = ++env_flags` on
+# every save, and at boot env_check_redund() picks the copy with the larger
+# serial (a tie goes to ubootenv).  saveenv on this U-Boot writes the whole
+# CONFIG_ENV_SIZE image into ONE volume - the one that is not currently
+# active - so the previous copy survives a power cut in the middle.
+#
+# This app does exactly the same thing, through the same code: the fw_setenv /
+# fw_printenv from uboot-envtools 2026.10 carry tools/env/fw_env.c from this
+# very U-Boot tree.  /etc/fw_env.config has to name the volumes by name
+# (`/dev/ubi0:ubootenv`) and must give the erase size as the fourth field - with
+# only three fields fw_env divides by a zero erase size and refuses the config
+# with "Environment does not fit into available sectors".
+#
+# Writing a variable instead of replacing the environment matters: only the
+# selected key changes, so bootdelay, the bootmenu entries, ethaddr and
+# anything else the board accumulated stay as they were, and the serial keeps
+# moving forward so the bootloader still knows which copy is the fresh one.
 #
 # Safety net: U-Boot falls back to the environment compiled into it whenever
 # the stored one does not check out, so a bad write can only mean "the switch
@@ -39,12 +59,13 @@
 
 . /usr/share/libubox/jshn.sh
 
+CFG=/etc/fw_env.config
 ENVDIR=/usr/share/fttr-bootsel
 ENV_SIZE=126976
-CONF_ON='#config-1'
-CONF_OFF='#an7581-h3c-hm2004-du-nofttr'
 NAME_ON='config-1'
 NAME_OFF='an7581-h3c-hm2004-du-nofttr'
+CONF_ON="#$NAME_ON"
+CONF_OFF="#$NAME_OFF"
 
 reply_error() {
 	json_init
@@ -79,14 +100,22 @@ vol_dev() {
 	return 1
 }
 
-# The variable block of one environment volume: drop crc+flags, NUL -> newline.
-env_text() {
-	[ -n "$1" ] || return 1
-	dd if="$1" bs=4096 count=8 2>/dev/null | tail -c +6 | tr '\0' '\n'
+has_tools() {
+	[ -x /usr/sbin/fw_printenv ] && [ -x /usr/sbin/fw_setenv ]
 }
 
-env_get() {
-	env_text "$1" | sed -n "s/^$2=//p" | head -n 1
+fenv() {
+	fw_printenv -c "$CFG" "$@" 2>/dev/null
+}
+
+# stderr of a read, which is how fw_env reports "I am not using what is stored":
+# "Warning: Bad CRC, using default environment" or "Cannot open <volume>".
+fenv_warning() {
+	fw_printenv -c "$CFG" -n bootcmd 2>&1 >/dev/null | head -n 1
+}
+
+env_value() {
+	fw_printenv -c "$CFG" -n "$1" 2>/dev/null
 }
 
 # The FIT header sits at the start of the fit volume and carries every node and
@@ -110,11 +139,40 @@ bootconf() {
 	tr -d ' \0\n' < /proc/device-tree/chosen/u-boot,bootconf 2>/dev/null
 }
 
-# fit_conf value -> mode
-mode_of() {
+# Which variable the boot script actually reads.  boot_production is
+#   ... && bootm $loadaddr$fit_conf     on the firmware installed here
+#   ... && bootm $loadaddr#$bootconf    on current U-Boot sources
+# and the value carries the '#' in the first spelling only, so both the name
+# and the quoting have to follow the environment in place.
+env_var() {
 	case "$1" in
-		"$CONF_ON"|"$NAME_ON") echo on ;;
-		"$CONF_OFF"|"$NAME_OFF") echo off ;;
+		*'$fit_conf'*) echo fit_conf ;;
+		*'$bootconf'*) echo bootconf ;;
+		*) echo '' ;;
+	esac
+}
+
+name_of() {
+	case "$1" in
+		on) echo "$NAME_ON" ;;
+		off) echo "$NAME_OFF" ;;
+	esac
+}
+
+# mode -> value to store, for the given variable
+value_of() {
+	if [ "$1" = fit_conf ]; then
+		echo "#$(name_of "$2")"
+	else
+		echo "$(name_of "$2")"
+	fi
+}
+
+# stored value -> mode
+mode_of() {
+	case "${1#\#}" in
+		"$NAME_ON") echo on ;;
+		"$NAME_OFF") echo off ;;
 		*) echo unknown ;;
 	esac
 }
@@ -136,7 +194,7 @@ conf_of() {
 }
 
 do_status() {
-	local v1 v2 vfd variant bc text fit_conf bp env_state wired ready reason sel applied
+	local v1 v2 vfd variant bc warn bp var cur sel ready reason applied env_state method
 
 	v1=$(vol_dev ubootenv)
 	v2=$(vol_dev ubootenv2)
@@ -144,32 +202,43 @@ do_status() {
 	variant=$(running_variant)
 	bc=$(bootconf)
 
-	if [ -z "$v1" ] || [ -z "$v2" ] || [ -z "$vfd" ]; then
+	if ! has_tools; then
+		env_state=missing-tools
+		bp=""
+	elif [ -z "$v1" ] || [ -z "$v2" ]; then
 		env_state=missing
-		text=""
+		bp=""
 	else
-		text=$(env_text "$v1")
-		if printf '%s\n' "$text" | grep -q '^bootcmd=' &&
-		   printf '%s\n' "$text" | grep -q '^boot_production='; then
-			env_state=ok
-		else
-			env_state=seed
-		fi
+		warn=$(fenv_warning)
+		case "$warn" in
+			'')
+				env_state=ok
+				bp=$(env_value boot_production)
+				;;
+			*'Cannot open'*)
+				env_state=missing
+				bp=""
+				;;
+			*)
+				# fw_env fell back to the environment compiled into
+				# U-Boot, which is what the board is booting with.
+				env_state=default
+				bp=$(env_value boot_production)
+				;;
+		esac
 	fi
 
-	fit_conf=$(printf '%s\n' "$text" | sed -n 's/^fit_conf=//p' | head -n 1)
-	bp=$(printf '%s\n' "$text" | sed -n 's/^boot_production=//p' | head -n 1)
+	var=$(env_var "$bp")
+	[ -n "$var" ] || env_state=$([ "$env_state" = ok ] && echo seed || echo "$env_state")
 
-	case "$bp" in
-		*'$fit_conf'*) wired=1 ;;
-		*) wired=0 ;;
-	esac
-
-	sel=$(mode_of "$fit_conf")
+	cur=$(env_value "$var" 2>/dev/null)
+	sel=$(mode_of "$cur")
 
 	ready=0
 	reason=ok
-	if [ -z "$v1" ] || [ -z "$v2" ]; then
+	if ! has_tools; then
+		reason=env-tools-missing
+	elif [ -z "$v1" ] || [ -z "$v2" ]; then
 		reason=volumes-missing
 	elif [ -z "$vfd" ]; then
 		reason=volume-set-missing
@@ -183,17 +252,22 @@ do_status() {
 	if [ "$variant" = fttr ] && [ "$sel" = on ]; then applied=1; fi
 	if [ "$variant" = no-fttr ] && [ "$sel" = off ]; then applied=1; fi
 
+	method=env
+	[ "$var" = fit_conf ] || [ "$var" = bootconf ] || method=image
+
 	json_init
 	json_add_boolean ok 1
 	json_add_string variant "$variant"
 	json_add_string bootconf "$bc"
 	json_add_string env "$env_state"
-	json_add_string fit_conf "$fit_conf"
+	json_add_string envvar "$var"
+	json_add_string fit_conf "$cur"
 	json_add_string selected "$sel"
-	json_add_boolean wired "$wired"
+	json_add_boolean wired "$([ -n "$var" ] && echo 1 || echo 0)"
 	json_add_boolean ready "$ready"
 	json_add_boolean applied "$applied"
 	json_add_string reason "$reason"
+	json_add_string method "$method"
 	json_add_string volumes "${v1:-?} ${v2:-?}"
 	json_add_int env_size "$ENV_SIZE"
 	json_add_string conf_on "$CONF_ON"
@@ -201,9 +275,11 @@ do_status() {
 	json_dump
 }
 
-# Write one prebuilt environment image into both volumes and read it back.
-# force=1 skips the FIT membership check; the caller is expected to have warned.
-do_write_env() {
+# Last resort for an environment that does not reference either variable: the
+# stock image rewires boot_production as well, so one write makes the switch
+# possible again.  It replaces every variable, which is why it is only used
+# when there is nothing to preserve.
+do_write_image() {
 	local mode="$1" force="$2" img v1 v2 want name
 
 	img="$ENVDIR/env-$mode.bin"
@@ -230,13 +306,14 @@ do_write_env() {
 	fi
 	rm -f /tmp/.fttr-env.img
 
-	[ "$(env_get "$v1" fit_conf)" = "$want" ] || reply_error verify-failed
+	# Read it back through fw_env, i.e. the way U-Boot will.
+	[ "$(env_value fit_conf)" = "$want" ] || reply_error verify-failed
 
 	reply_result "$mode"
 }
 
 do_set_mode() {
-	local mode="" force=0 want cur bp
+	local mode="" force=0 var want cur
 
 	json_load "$(cat)"
 	json_get_var mode mode
@@ -252,16 +329,29 @@ do_set_mode() {
 		*) force=0 ;;
 	esac
 
+	has_tools || reply_error env-tools-missing
+
+	var=$(env_var "$(env_value boot_production)")
+	want=$(value_of "$var" "$mode")
+
 	# Idempotent: leave the flash alone when the selection is already in place.
-	cur=$(env_get "$(vol_dev ubootenv)" fit_conf)
-	bp=$(env_get "$(vol_dev ubootenv)" boot_production)
-	want=$(conf_of "$mode")
-	if [ "$cur" = "$want" ] && printf '%s' "$bp" | grep -q '\$fit_conf'; then
+	cur=$(env_value "$var")
+	if [ -n "$var" ] && [ "$cur" = "$want" ]; then
 		reply_result "$mode"
 		return 0
 	fi
 
-	do_write_env "$mode" "$force"
+	# No variable to edit: fall back to the stock image, which has one.
+	[ -n "$var" ] || do_write_image "$mode" "$force"
+
+	fit_has "$(name_of "$mode")" || [ "$force" = 1 ] || reply_error conf-missing
+
+	fw_setenv -c "$CFG" "$var" "$want" 2>/dev/null || reply_error write-failed
+
+	# fw_setenv writes the inactive copy; read back the way the bootloader will.
+	[ "$(env_value "$var")" = "$want" ] || reply_error verify-failed
+
+	reply_result "$mode"
 }
 
 case "$1" in
