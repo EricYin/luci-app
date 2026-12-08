@@ -5,20 +5,20 @@
 'require dom';
 
 var callStatus = rpc.declare({
-	object: 'fttr',
+	object: 'fttr-bootsel',
 	method: 'status',
 	expect: { }
 });
 
 var callSetMode = rpc.declare({
-	object: 'fttr',
+	object: 'fttr-bootsel',
 	method: 'set_mode',
 	params: [ 'mode', 'force' ],
 	expect: { }
 });
 
 var callRepair = rpc.declare({
-	object: 'fttr',
+	object: 'fttr-bootsel',
 	method: 'repair',
 	expect: { }
 });

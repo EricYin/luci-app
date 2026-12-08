@@ -1,0 +1,17 @@
+{
+	"luci-app-fttr-bootsel": {
+		"description": "Grant access to the downstream FTTR boot configuration page and switch",
+		"read": {
+			"ubus": {
+				"fttr-bootsel": [ "status" ],
+				"system": [ "info" ]
+			}
+		},
+		"write": {
+			"ubus": {
+				"fttr-bootsel": [ "set_mode", "repair" ],
+				"system": [ "reboot" ]
+			}
+		}
+	}
+}

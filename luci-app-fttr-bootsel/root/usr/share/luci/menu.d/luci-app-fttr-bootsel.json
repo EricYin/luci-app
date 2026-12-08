@@ -1,13 +1,13 @@
 {
-	"admin/system/fttr": {
+	"admin/system/fttr-bootsel": {
 		"title": "fttr状态",
 		"order": 90,
 		"action": {
 			"type": "view",
-			"path": "fttr/switch"
+			"path": "fttr-bootsel/switch"
 		},
 		"depends": {
-			"acl": [ "luci-app-fttr" ]
+			"acl": [ "luci-app-fttr-bootsel" ]
 		}
 	}
 }

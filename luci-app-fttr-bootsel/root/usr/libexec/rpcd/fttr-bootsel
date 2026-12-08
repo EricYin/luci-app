@@ -1,7 +1,8 @@
 #!/bin/sh
 # SPDX-License-Identifier: Apache-2.0
 #
-# rpcd exec backend for luci-app-fttr.
+# rpcd exec backend for luci-app-fttr-bootsel.  The ubus object name is the
+# file name, so this stays fttr-bootsel (not the generic "fttr").
 #
 # The switch is a U-Boot environment change plus a reboot: the FIT shipped for
 # HM2004-DU carries two configurations (config-1 = FTTR, and
@@ -9,7 +10,7 @@
 # `bootm <addr>#<conf>`.
 
 . /usr/share/libubox/jshn.sh
-. /usr/libexec/fttr-env
+FTTR_BOOTSEL_LIB=1 . /usr/libexec/fttr-bootsel-env
 
 reply_error() {
 	json_init

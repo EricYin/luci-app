@@ -10,7 +10,7 @@
 | `luci-app-pon-status` | 0.4.6-r4 | PON 光模块 + 端口速率 + 连接数概览卡片 | 状态 → 概览 | `airoha-ponctl`、`jsonfilter`、`rpcd-mod-file`、`luci-mod-status` |
 | `luci-app-igmpproxy` | 2.0-r1 | igmpproxy 的 Web 配置界面（IPv4 组播转发，纯 JS） | 服务 → IGMP Proxy | `rpcd-mod-file`、`igmpproxy` |
 | `luci-app-ledpanel` | 1.0.0-r2 | 面板 LED 控制与语义守护（PCA9555，光信号/光纤灯按原厂语义） | 系统 → 面板 LED | `rpcd`（装了 `airoha-ponctl` 则作为兜底状态源） |
-| `luci-app-fttr` | 1.1.0-r1 | 下行 FTTR 口开关：切换 FIT 配置并写 U-Boot 环境变量，保存后提示重启 | 系统 → fttr状态 | `uboot-envtools`（airoha target 默认包，固件一般已带） |
+| `luci-app-fttr-bootsel` | 1.2.0-r1 | 下行 FTTR 口开关（原 `luci-app-fttr`，为避开同名应用改名）：切换 FIT 配置并写 U-Boot 环境变量，保存后提示重启 | 系统 → fttr状态 | `uboot-envtools`（airoha target 默认包，固件一般已带） |
 
 
 ---
@@ -26,7 +26,7 @@ luci-app-natmode-0.1.6-r1.apk         luci-app-natmode_0.1.6-r1_all.ipk
 luci-app-pon-status-0.4.6-r4.apk      luci-app-pon-status_0.4.6-r4_all.ipk
 luci-app-igmpproxy-2.0-r1.apk         luci-app-igmpproxy_2.0-r1_all.ipk
 luci-app-ledpanel-1.0.0-r2.apk        luci-app-ledpanel_1.0.0-r2_all.ipk
-luci-app-fttr-1.1.0-r1.apk           luci-app-fttr_1.1.0-r1_all.ipk
+luci-app-fttr-bootsel-1.2.0-r1.apk    luci-app-fttr-bootsel_1.2.0-r1_all.ipk
 ```
 
 - **`.apk`** 给 OpenWrt **25.12 及之后**（包管理器是 apk）：
@@ -150,7 +150,17 @@ make package/luci-app-pon-status/compile V=s
 - `voice_hook` 规则留了 `voice_cmd` 外部命令钩子，能拿到摘挂机状态时配上去就会亮；默认空着，灯保持熄灭。
 
 
-### luci-app-fttr —— 下行 FTTR 口开关
+### luci-app-fttr-bootsel —— 下行 FTTR 口开关
+
+> **包名说明**：这个包原先叫 `luci-app-fttr`，已改名为 `luci-app-fttr-bootsel`。原因是
+> `LazuliKao/luci-app-fttr`（FTTR 管理 UI + `openwrt-fttr` 后端）占用了同一组标识：
+> 包名、`menu.d`/`acl.d` 下同名的 JSON、`/etc/init.d/fttr`、ubus 对象 `fttr` 以及
+> `fttr.zh-cn.lmo`。两个包同时安装时会互相覆盖菜单与 ACL、并抢同一个 ubus 对象。
+> 改名后本包独占的标识是：包名 `luci-app-fttr-bootsel`、ubus 对象 `fttr-bootsel`、
+> 服务脚本 `/etc/init.d/fttr-bootsel`、视图目录 `view/fttr-bootsel/`、翻译域
+> `fttr-bootsel`、菜单项 `admin/system/fttr-bootsel`。**功能、界面与配置语义均未改变**，
+> 引导器侧的 `fit_conf`、FIT 配置名 `config-1` / `an7581-h3c-hm2004-du-nofttr`
+> 以及 `fttr0` 网口名一律保持原样，已装机的设备不需要做任何迁移。
 
 给 **H3C HM2004-DU** 用的。页面在 **系统 → fttr状态**，把「下行 FTTR 口开还是关」变成一个可切换的选项：同一个 FIT 里打包了两个配置——`config-1` 带下行 FTTR 口（NBQ1、`fttr0`、到 FMCS FPGA 的 USB HSGMII），`an7581-h3c-hm2004-du-nofttr` 不带——引导器按 U-Boot 变量 `fit_conf` 选其中一个。
 

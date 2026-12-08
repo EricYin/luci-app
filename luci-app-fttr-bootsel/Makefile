@@ -4,12 +4,17 @@
 
 include $(TOPDIR)/rules.mk
 
-PKG_NAME:=luci-app-fttr
-PKG_VERSION:=1.1.0
+# Deliberately not "luci-app-fttr": that name belongs to the FTTR management
+# UI in LazuliKao/luci-app-fttr, and the two packages would then claim the
+# same package name, package/<name>.json menu + ACL files, /etc/init.d/<name>,
+# the "fttr" ubus object and the fttr.zh-cn.lmo catalog.  Everything shipped
+# by this package is namespaced to fttr-bootsel for that reason.
+PKG_NAME:=luci-app-fttr-bootsel
+PKG_VERSION:=1.2.0
 PKG_RELEASE:=1
 PKG_LICENSE:=Apache-2.0
 
-LUCI_TITLE:=LuCI app for switching the HM2004-DU downstream FTTR port
+LUCI_TITLE:=FTTR boot configuration selector for the H3C HM2004-DU
 LUCI_DESCRIPTION:=Selects between the FTTR and no-FTTR FIT configuration by \
 	rewriting the U-Boot environment, then reboots.
 LUCI_URL:=https://github.com/qwe-qaq/luci-app

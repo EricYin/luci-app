@@ -30,12 +30,13 @@
 #   config, exactly like ubootenv_add_ubi_default() in OpenWrt, and lets
 #   fw_setenv flip the flags byte of the inactive copy.
 #
-# This file is sourced by /usr/libexec/rpcd/fttr and /etc/init.d/fttr, and can
+# This file is sourced by /usr/libexec/rpcd/fttr-bootsel (with
+# FTTR_BOOTSEL_LIB=1) and called as a command by /etc/init.d/fttr-bootsel, and can
 # be run directly for debugging:
 #
-#	/usr/libexec/fttr-env status
-#	/usr/libexec/fttr-env ensure-config
-#	/usr/libexec/fttr-env set fit_conf '#config-1'
+#	/usr/libexec/fttr-bootsel-env status
+#	/usr/libexec/fttr-bootsel-env ensure-config
+#	/usr/libexec/fttr-bootsel-env set fit_conf '#config-1'
 
 FTTR_ENV_CONF=${FTTR_ENV_CONF:-/etc/fw_env.config}
 FTTR_UBI_CLASS=${FTTR_UBI_CLASS:-/sys/class/ubi}
@@ -53,7 +54,7 @@ FTTR_ENV_ERROR=
 # Kept as a variable because $(...) would discard FTTR_ENV_ERROR.
 FTTR_ENV_CFG=
 
-fttr_log() { logger -t fttr "$*"; }
+fttr_log() { logger -t fttr-bootsel "$*"; }
 
 # --- UBI volume discovery ---------------------------------------------------
 
@@ -149,7 +150,7 @@ fttr_env_ensure_config() {
 			''|*[!0-9]*) continue ;;
 		esac
 		[ "$size" -ge 4096 ] || continue
-		tmp="/tmp/.fttr-env-probe.$$"
+		tmp="/tmp/.fttr-bootsel-env-probe.$$"
 		fttr_env_lines "$size" > "$tmp" || continue
 		if fttr_env_try "$tmp"; then
 			# Keep one copy of whatever was there before we replace it.
@@ -308,10 +309,13 @@ fttr_cli() {
 	esac
 }
 
-# Executed directly (the CLI above), not sourced by an init script or rpcd.
-if [ "${0##*/}" = "fttr-env" ]; then
-	fttr_cli "$@"
-	exit $?
+# Sourced by /usr/libexec/rpcd/fttr-bootsel, which sets FTTR_BOOTSEL_LIB=1
+# before the ".".  Keying this on $0 would silently turn the CLI into a no-op
+# (or the other way round) whenever the file is renamed, which is exactly what
+# happened when this helper moved from fttr-env to fttr-bootsel-env.
+if [ "${FTTR_BOOTSEL_LIB:-0}" = "1" ]; then
+	return 0
 fi
 
-return 0
+fttr_cli "$@"
+exit $?
