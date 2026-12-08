@@ -15,6 +15,12 @@ Usage: tools/mklmo.py po/zh_Hans/fttr-bootsel.po fttr-bootsel.zh-cn.lmo
 
 import re, struct, sys, codecs
 
+def signed8(b):
+    # lmo.c reads the trailing bytes of the odd-length tail as (signed char);
+    # without this a key ending in a UTF-8 continuation byte (e.g. the U+2026
+    # in "Checking...") hashes differently from what the loader computes.
+    return b - 256 if b > 127 else b
+
 def sfh_hash(data):
     if isinstance(data, str):
         data = data.encode('utf-8')
@@ -29,14 +35,14 @@ def sfh_hash(data):
     if rem == 3:
         h = (h + (data[i] | (data[i+1] << 8))) & M
         h ^= (h << 16) & M
-        h ^= (data[i+2] << 18) & M
+        h ^= (signed8(data[i+2]) << 18) & M
         h = (h + (h >> 11)) & M
     elif rem == 2:
         h = (h + (data[i] | (data[i+1] << 8))) & M
         h ^= (h << 11) & M
         h = (h + (h >> 17)) & M
     elif rem == 1:
-        h = (h + data[i]) & M
+        h = (h + signed8(data[i])) & M
         h ^= (h << 10) & M
         h = (h + (h >> 1)) & M
     h ^= (h << 3) & M

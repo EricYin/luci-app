@@ -11,6 +11,17 @@
 # edited with fw_setenv, i.e. one key changed in the inactive copy, the way
 # saveenv does it.  A newer U-Boot spells the same thing bootconf=config-1, so
 # env_var() follows whatever boot_production actually reads.
+#
+# env_export and the env_upload_* trio move the whole environment in and out:
+#
+#   text  name=value per line, merged into the stored copy with fw_setenv -s
+#         (libubootenv parses it, so CRLF, blank lines and #comments are fine)
+#   raw   a complete 126976-byte image (crc32 + serial + data), written to the
+#         spare volume with ubiupdatevol; the serial is bumped so U-Boot picks
+#         it up, and the old content is put back if the copy does not read back.
+#
+# The payload travels as base64 chunks (begin / chunk / commit) because a raw
+# image is 127 KiB, more than a single ubus message is meant to carry.
 
 . /usr/share/libubox/jshn.sh
 
@@ -21,10 +32,27 @@ NAME_OFF='an7581-h3c-hm2004-du-nofttr'
 CONF_ON="#$NAME_ON"
 CONF_OFF="#$NAME_OFF"
 
+ENV_ONE_CFG=/tmp/fttr-bootsel-one.cfg
+ENV_B64=/tmp/fttr-bootsel-upload.b64
+ENV_IN=/tmp/fttr-bootsel-upload.bin
+ENV_TXT=/tmp/fttr-bootsel-upload.txt
+ENV_BAK=/tmp/fttr-bootsel-backup.bin
+LINE_MAX=2000		# libubootenv reads a script line at most 2048 bytes
+UPLOAD_MAX=400000	# base64 bytes accepted before decoding, ~300 KiB
+
 reply_error() {
 	json_init
 	json_add_boolean ok 0
 	json_add_string error "$1"
+	json_dump
+	exit 0
+}
+
+reply_error_detail() {
+	json_init
+	json_add_boolean ok 0
+	json_add_string error "$1"
+	json_add_string detail "$2"
 	json_dump
 	exit 0
 }
@@ -56,6 +84,14 @@ vol_dev() {
 
 has_tools() {
 	[ -x /usr/sbin/fw_printenv ] && [ -x /usr/sbin/fw_setenv ]
+}
+
+has_decoder() {
+	command -v base64 >/dev/null 2>&1 || command -v openssl >/dev/null 2>&1
+}
+
+can_upload() {
+	has_tools && has_decoder
 }
 
 env_value() {
@@ -127,6 +163,141 @@ mode_of_variant() {
 		*) echo unknown ;;
 	esac
 }
+
+# --- environment volumes ---------------------------------------------------
+
+# Does this volume carry a readable environment on its own?  A one-entry
+# fw_env.config makes libubootenv treat it as a standalone copy, so the answer
+# is about that volume only and not about "whichever one wins".
+vol_readable() {
+	printf '/dev/ubi0:%s 0x0 0x%x 0x%x\n' "$1" "$ENV_SIZE" "$ENV_SIZE" > "$ENV_ONE_CFG"
+	[ -z "$(fw_printenv -c "$ENV_ONE_CFG" -n bootcmd 2>&1 >/dev/null)" ]
+}
+
+# byte 4 of a copy is its serial, 0xff on a volume nobody ever wrote
+vol_serial() {
+	dd if="$1" bs=1 skip=4 count=1 2>/dev/null | od -An -tu1 | tr -d ' \n'
+}
+
+# Pick where to write: the copy U-Boot is not using right now, with a serial
+# one higher, so the next boot prefers what we just stored.
+# echoes "<name> <dev> <serial> <other-serial>"
+env_target() {
+	local v1 v2 ok1=0 ok2=0 s1 s2 name dev base other
+
+	v1=$(vol_dev ubootenv) || return 1
+	v2=$(vol_dev ubootenv2) || return 1
+	[ -n "$v1" ] && [ -n "$v2" ] || return 1
+
+	vol_readable ubootenv && ok1=1
+	vol_readable ubootenv2 && ok2=1
+
+	s1=$(vol_serial "$v1"); [ -n "$s1" ] || s1=0
+	s2=$(vol_serial "$v2"); [ -n "$s2" ] || s2=0
+
+	if [ "$ok1" = 1 ] && [ "$ok2" = 1 ]; then
+		if [ "$s1" -le "$s2" ]; then
+			name=ubootenv;  dev=$v1; base=$s2; other=$s1
+		else
+			name=ubootenv2; dev=$v2; base=$s1; other=$s2
+		fi
+	elif [ "$ok1" = 1 ]; then
+		name=ubootenv2; dev=$v2; base=$s1; other=0
+	elif [ "$ok2" = 1 ]; then
+		name=ubootenv;  dev=$v1; base=$s2; other=0
+	else
+		name=ubootenv;  dev=$v1; base=0;  other=0
+	fi
+
+	[ "$base" -ge 255 ] && base=0
+	echo "$name $dev $((base + 1)) $other"
+}
+
+b64decode() {
+	if command -v base64 >/dev/null 2>&1; then
+		base64 -d > "$1" 2>/dev/null
+	elif command -v openssl >/dev/null 2>&1; then
+		openssl base64 -d -A > "$1" 2>/dev/null
+	else
+		cat > /dev/null
+		return 1
+	fi
+}
+
+# Keep only usable "name=value" lines: CRLF, comments, blanks and anything
+# libubootenv would misparse are dropped or reported.
+# sets SAN_N (lines kept), SAN_BAD (lines dropped), SAN_ERR (first reason)
+sanitize_text() {
+	local line k n=0 bad=0 err=""
+
+	: > "$2"
+	while IFS= read -r line || [ -n "$line" ]; do
+		[ -z "$line" ] && continue
+		case "$line" in \#*) continue ;; esac
+		case "$line" in
+			*=*) ;;
+			*)
+				bad=$((bad + 1))
+				[ -n "$err" ] || err="line without '='"
+				continue
+				;;
+		esac
+		if [ ${#line} -gt $LINE_MAX ]; then
+			bad=$((bad + 1))
+			[ -n "$err" ] || err="line longer than $LINE_MAX bytes"
+			continue
+		fi
+		k=${line%%=*}
+		if [ -z "$k" ]; then
+			bad=$((bad + 1))
+			[ -n "$err" ] || err="empty name"
+			continue
+		fi
+		case "$k" in
+			*[!A-Za-z0-9_,.+-]*)
+				bad=$((bad + 1))
+				[ -n "$err" ] || err="unusable name: $k"
+				continue
+				;;
+		esac
+		printf '%s\n' "$line" >> "$2"
+		n=$((n + 1))
+	done < "$1"
+
+	SAN_N=$n
+	SAN_BAD=$bad
+	SAN_ERR=$err
+}
+
+# $1 format, $2 vars, $3 added, $4 volume, $5 serial, $6 bootcmd,
+# $7 boot_production, $8 warnings (one per line)
+reply_upload() {
+	local w
+
+	json_init
+	json_add_boolean ok 1
+	json_add_string format "$1"
+	json_add_int env_size "$ENV_SIZE"
+	json_add_int vars "$2"
+	json_add_int added "$3"
+	json_add_string volume "$4"
+	json_add_int serial "$5"
+	json_add_string bootcmd "$6"
+	json_add_string boot_production "$7"
+	json_add_string fit_conf "$(env_value fit_conf)"
+	json_add_boolean reboot_required 1
+	json_add_array warnings
+	printf '%s\n' "$8" > "$ENV_TXT.warn"
+	while IFS= read -r w; do
+		[ -n "$w" ] || continue
+		json_add_string "" "$w"
+	done < "$ENV_TXT.warn"
+	json_close_array
+	json_dump
+	exit 0
+}
+
+# --- methods ---------------------------------------------------------------
 
 do_status() {
 	local v1 v2 vfd variant bc warn bp var cur sel ready reason applied env_state
@@ -203,6 +374,9 @@ do_status() {
 	json_add_int env_size "$ENV_SIZE"
 	json_add_string conf_on "$CONF_ON"
 	json_add_string conf_off "$CONF_OFF"
+	json_add_string serials "$(vol_serial "${v1:-/dev/null}")/$(vol_serial "${v2:-/dev/null}")"
+	json_add_boolean can_upload "$(can_upload && echo 1 || echo 0)"
+	json_add_boolean can_raw "$(command -v ubiupdatevol >/dev/null 2>&1 && echo 1 || echo 0)"
 	json_dump
 }
 
@@ -246,14 +420,261 @@ do_set_mode() {
 	reply_result "$mode"
 }
 
+# The stored environment as text, i.e. exactly what fw_setenv -s eats back.
+do_env_export() {
+	local text v1 v2
+
+	has_tools || reply_error env-tools-missing
+
+	text=$(fw_printenv -c "$CFG" 2>/dev/null)
+	[ -n "$text" ] || reply_error env-unreadable
+
+	v1=$(vol_dev ubootenv)
+	v2=$(vol_dev ubootenv2)
+
+	json_init
+	json_add_boolean ok 1
+	json_add_string text "$text"
+	json_add_int env_size "$ENV_SIZE"
+	json_add_string volumes "${v1:-?} ${v2:-?}"
+	json_add_string serials "$(vol_serial "${v1:-/dev/null}")/$(vol_serial "${v2:-/dev/null}")"
+	json_add_boolean valid "$([ -z "$(fenv_warning)" ] && echo 1 || echo 0)"
+	json_dump
+}
+
+do_env_upload_begin() {
+	can_upload || reply_error upload-unsupported
+	rm -f "$ENV_B64" "$ENV_IN" "$ENV_TXT" "$ENV_TXT.raw" "$ENV_BAK"
+	: > "$ENV_B64" || reply_error tmp-failed
+
+	json_init
+	json_add_boolean ok 1
+	json_add_int size 0
+	json_dump
+}
+
+do_env_upload_chunk() {
+	local data size
+
+	can_upload || reply_error upload-unsupported
+
+	json_load "$(cat)"
+	json_get_var data data
+	[ -n "$data" ] || reply_error empty-upload
+
+	[ -f "$ENV_B64" ] || reply_error upload-not-started
+
+	size=$(wc -c < "$ENV_B64")
+	[ "$size" -lt "$UPLOAD_MAX" ] || reply_error upload-too-large
+
+	printf '%s' "$data" >> "$ENV_B64" || reply_error tmp-failed
+
+	json_init
+	json_add_boolean ok 1
+	json_add_int size "$(wc -c < "$ENV_B64")"
+	json_dump
+}
+
+do_env_upload_commit() {
+	local format dryrun size fmt tgt name dev serial other n bc bp added
+	local cur_warn err b64size v out
+
+	can_upload || reply_error upload-unsupported
+
+	json_load "$(cat)"
+	json_get_var format format
+	json_get_var dryrun dryrun
+
+	case "$dryrun" in 1|true|yes|on) dryrun=1 ;; *) dryrun=0 ;; esac
+	case "$format" in text|raw) ;; *) format=auto ;; esac
+
+	[ -f "$ENV_B64" ] || reply_error upload-not-started
+	b64size=$(wc -c < "$ENV_B64")
+	[ "$b64size" -gt 0 ] || reply_error empty-upload
+
+	b64decode "$ENV_IN" < "$ENV_B64" || reply_error no-decoder
+	size=$(wc -c < "$ENV_IN" 2>/dev/null)
+	[ -n "$size" ] && [ "$size" -gt 0 ] || reply_error empty-upload
+
+	if [ "$format" = auto ]; then
+		if [ "$size" = "$ENV_SIZE" ]; then fmt=raw; else fmt=text; fi
+	else
+		fmt=$format
+	fi
+
+	# --- whole image --------------------------------------------------------
+	if [ "$fmt" = raw ]; then
+		[ "$size" = "$ENV_SIZE" ] || \
+			reply_error_detail size-mismatch "$size bytes, expected $ENV_SIZE"
+
+		command -v ubiupdatevol >/dev/null 2>&1 || reply_error ubiupdatevol-missing
+
+		tgt=$(env_target) || reply_error volumes-missing
+		set -- $tgt; name=$1; dev=$2; serial=$3; other=$4
+
+		# CRC covers bytes 5..end only, so bumping the serial keeps the image
+		# self-consistent while telling U-Boot which copy is the newer one.
+		printf "\\$(printf '%03o' "$serial")" | \
+			dd of="$ENV_IN" bs=1 seek=4 count=1 conv=notrunc 2>/dev/null
+
+		n=$(tail -c +6 "$ENV_IN" | strings -a | grep -c '=')
+		bc=$(tail -c +6 "$ENV_IN" | strings -a | grep -m1 '^bootcmd=' | cut -d= -f2-)
+		bp=$(tail -c +6 "$ENV_IN" | strings -a | grep -m1 '^boot_production=' | cut -d= -f2-)
+
+		# An image without a boot command is exactly how a board ends up at
+		# the U-Boot prompt with no serial cable in reach.
+		[ -n "$bc" ] || reply_error_detail image-unbootable "the image carries no bootcmd"
+		[ -n "$bp" ] || reply_error_detail image-unbootable "the image carries no boot_production"
+
+		if tail -c +6 "$ENV_IN" | strings -a | grep -q '^ethaddr='; then
+			err="the image carries ethaddr (and probably other board data) of the machine it came from"
+		else
+			err=""
+		fi
+
+		if [ "$dryrun" = 1 ]; then
+			json_init
+			json_add_boolean ok 1
+			json_add_boolean dryrun 1
+			json_add_string format raw
+			json_add_int env_size "$ENV_SIZE"
+			json_add_int vars "$n"
+			json_add_int added 0
+			json_add_string volume "$name"
+			json_add_int serial "$serial"
+			json_add_string bootcmd "$bc"
+			json_add_string boot_production "$bp"
+			json_add_array warnings
+			[ -n "$err" ] && json_add_string "" "$err"
+			json_close_array
+			json_dump
+			return 0
+		fi
+
+		# Keep what we are about to overwrite, so a bad image can be undone.
+		dd if="$dev" of="$ENV_BAK" bs=4096 2>/dev/null
+		ubiupdatevol "$dev" "$ENV_IN" 2>/dev/null || reply_error write-failed
+		sync
+
+		if ! vol_readable "$name"; then
+			if [ -s "$ENV_BAK" ]; then
+				ubiupdatevol "$dev" "$ENV_BAK" 2>/dev/null
+			else
+				ubiupdatevol -t "$dev" 2>/dev/null
+			fi
+			sync
+			reply_error_detail verify-failed \
+				"the copy did not read back; the previous content is back in place"
+		fi
+
+		case "$other" in
+			''|*[!0-9]*) other=0 ;;
+		esac
+		if [ "$other" -ge "$serial" ]; then
+			reply_error_detail serial-wrap \
+				"stored, but $name has serial $serial and the other copy $other, so U-Boot still prefers the old one"
+		fi
+
+		reply_upload raw "$n" 0 "$name" "$serial" "$bc" "$bp" "$err"
+	fi
+
+	# --- text ---------------------------------------------------------------
+	[ "$size" -lt $((ENV_SIZE - 5)) ] || \
+		reply_error_detail text-too-large \
+			"$size bytes, this environment holds $((ENV_SIZE - 5))"
+
+	tr -d '\r' < "$ENV_IN" > "$ENV_TXT.raw"
+	sanitize_text "$ENV_TXT.raw" "$ENV_TXT"
+
+	[ "$SAN_N" -gt 0 ] || reply_error_detail no-variables "${SAN_ERR:-no name=value line found}"
+
+	# Dropping the boot chain is not a setting, it is a brick.
+	grep -q '^bootcmd=$' "$ENV_TXT" && reply_error_detail unbootable "bootcmd would be deleted"
+	grep -q '^boot_production=$' "$ENV_TXT" && \
+		reply_error_detail unbootable "boot_production would be deleted"
+
+	cur_warn=$(fenv_warning)
+	if [ -n "$cur_warn" ]; then
+		# fw_setenv would merge into the environment compiled into U-Boot,
+		# not into the one that is running.  Only a complete set is safe.
+		if ! grep -q '^bootcmd=' "$ENV_TXT" || ! grep -q '^boot_production=' "$ENV_TXT"; then
+			reply_error_detail env-invalid-partial \
+				"the stored environment does not check out, so only a complete set (bootcmd and boot_production included) can be written"
+		fi
+	fi
+
+	fw_printenv -c "$CFG" 2>/dev/null | cut -d= -f1 | grep . > "$ENV_TXT.keys"
+	added=$(awk -F= 'NR==FNR { have[$1] = 1; next }
+		{ if (!($1 in have)) n++ } END { print n + 0 }' "$ENV_TXT.keys" "$ENV_TXT")
+	rm -f "$ENV_TXT.keys"
+
+	bc=$(grep -m1 '^bootcmd=' "$ENV_TXT" | cut -d= -f2-)
+	bp=$(grep -m1 '^boot_production=' "$ENV_TXT" | cut -d= -f2-)
+	[ -n "$bc" ] || bc=$(env_value bootcmd)
+	[ -n "$bp" ] || bp=$(env_value boot_production)
+
+	tgt=$(env_target) || reply_error volumes-missing
+	set -- $tgt; name=$1; dev=$2; serial=$3
+
+	if [ "$dryrun" = 1 ]; then
+		json_init
+		json_add_boolean ok 1
+		json_add_boolean dryrun 1
+		json_add_string format text
+		json_add_int env_size "$ENV_SIZE"
+		json_add_int vars "$SAN_N"
+		json_add_int added "$added"
+		json_add_string volume "$name"
+		json_add_int serial "$serial"
+		json_add_string bootcmd "$bc"
+		json_add_string boot_production "$bp"
+		json_add_array warnings
+		[ "$SAN_BAD" -gt 0 ] && json_add_string "" \
+			"$SAN_BAD line(s) skipped: $SAN_ERR"
+		[ -n "$cur_warn" ] && json_add_string "" \
+			"the stored environment does not check out, so this has to be a complete set"
+		json_close_array
+		json_dump
+		return 0
+	fi
+
+	out=$(fw_setenv -c "$CFG" -s "$ENV_TXT" 2>&1) || \
+		reply_error_detail write-failed "${out:-fw_setenv failed}"
+	case "$out" in
+		*[Ee]rror*|*[Ff]ailed*) reply_error_detail write-failed "$out" ;;
+	esac
+
+	# fw_setenv stores into the spare copy and bumps its serial, so reading
+	# through the two-entry config now shows the values we just wrote.
+	cur_warn=$(fenv_warning)
+	[ -z "$cur_warn" ] || reply_error_detail verify-failed "$cur_warn"
+
+	# The boot chain is what matters; check it came back the way it went in.
+	for n in bootcmd boot_production fit_conf bootconf; do
+		v="$(grep -m1 "^$n=" "$ENV_TXT" | cut -d= -f2-)"
+		[ -n "$v" ] || continue
+		[ "$(env_value "$n")" = "$v" ] || \
+			reply_error_detail verify-failed "$n did not read back as written"
+	done
+
+	err=""
+	[ "$SAN_BAD" -gt 0 ] && err="$SAN_BAD line(s) skipped: $SAN_ERR"
+
+	reply_upload text "$SAN_N" "$added" "$name" "$serial" "$bc" "$bp" "$err"
+}
+
 case "$1" in
 	list)
-		echo '{ "status": {}, "set_mode": { "mode": "str", "force": "bool" } }'
+		echo '{ "status": {}, "set_mode": { "mode": "str", "force": "bool" }, "env_export": {}, "env_upload_begin": {}, "env_upload_chunk": { "data": "str" }, "env_upload_commit": { "format": "str", "dryrun": "bool" } }'
 		;;
 	call)
 		case "$2" in
 			status) do_status ;;
 			set_mode) do_set_mode ;;
+			env_export) do_env_export ;;
+			env_upload_begin) do_env_upload_begin ;;
+			env_upload_chunk) do_env_upload_chunk ;;
+			env_upload_commit) do_env_upload_commit ;;
 			*) reply_error unknown-method ;;
 		esac
 		;;

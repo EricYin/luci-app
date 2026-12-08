@@ -1,14 +1,15 @@
 {
 	"luci-app-fttr-bootsel": {
-		"description": "Grant access to the downstream FTTR DTB switch",
+		"description": "Grant access to the downstream FTTR DTB switch and to the U-Boot environment backup",
 		"read": {
 			"ubus": {
-				"fttr-bootsel": [ "status" ]
+				"fttr-bootsel": [ "status", "env_export" ]
 			}
 		},
 		"write": {
 			"ubus": {
-				"fttr-bootsel": [ "set_mode" ],
+				"fttr-bootsel": [ "set_mode",
+					"env_upload_begin", "env_upload_chunk", "env_upload_commit" ],
 				"system": [ "reboot" ]
 			}
 		}
