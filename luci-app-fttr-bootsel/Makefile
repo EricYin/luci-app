@@ -5,13 +5,13 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=luci-app-fttr-bootsel
-PKG_VERSION:=2.0.0
+PKG_VERSION:=2.1.0
 PKG_RELEASE:=1
 PKG_LICENSE:=Apache-2.0
 
-LUCI_TITLE:=FTTR downstream on/off switch for the H3C HM2004-DU
-LUCI_DESCRIPTION:=Turns the downstream GPON transmitter of the FTTR micro-OLT \
-	on or off at runtime through the openwrt-fttr daemon, no reboot needed.
+LUCI_TITLE:=FTTR downstream port switch (DTB) for the H3C HM2004-DU
+LUCI_DESCRIPTION:=Selects between the FTTR and no-FTTR FIT configuration of \
+	the same image, i.e. switches the device tree the kernel boots with.
 LUCI_URL:=https://github.com/qwe-qaq/luci-app
 # The package name is kept from the earlier boot-selector version so that the
 # package can be upgraded in place and keeps its menu key, ACL key and ubus
@@ -19,10 +19,10 @@ LUCI_URL:=https://github.com/qwe-qaq/luci-app
 # not collide with luci-app-fttr (the FTTR management UI) or with its "fttr"
 # ubus object.
 #
-# luci-base: the view is a LuCI JS view (view/rpc/ui/dom); luci.mk does not add
-# it implicitly.  Nothing else is needed - uboot-envtools is gone because this
-# version never touches the U-Boot environment.
-LUCI_DEPENDS:=+luci-base
+# luci-base: the view is a LuCI JS view (view/rpc/ui/dom), luci.mk does not
+# add it implicitly.  uboot-envtools: fw_printenv/fw_setenv, used to point the
+# bootloader at the other FIT configuration.
+LUCI_DEPENDS:=+luci-base +uboot-envtools
 LUCI_PKGARCH:=all
 
 include $(TOPDIR)/feeds/luci/luci.mk

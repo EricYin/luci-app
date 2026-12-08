@@ -7,92 +7,113 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=(n > 1);\n"
 
-msgid "Applying…"
-msgstr "正在应用…"
+msgid "(empty)"
+msgstr "（空）"
 
-msgid "Changing the fttr0 link state failed."
-msgstr "修改 fttr0 网口状态失败。"
+msgid "(unreadable)"
+msgstr "（读不到）"
 
-msgid "Daemon readback"
-msgstr "守护进程回读"
+msgid "Absent"
+msgstr "不存在"
+
+msgid "Boot script"
+msgstr "启动脚本"
+
+msgid "Booted with config-1: the DTB describes the downstream port, so the kernel created fttr0."
+msgstr "当前用 config-1 启动：设备树里有下行口，内核创建了 fttr0。"
+
+msgid "Booted with the no-FTTR configuration: the DTB has no downstream port, so there is no fttr0 at all."
+msgstr "当前用 no-FTTR 配置启动：设备树里没有下行口，系统里根本不存在 fttr0。"
+
+msgid "Bootloader selection"
+msgstr "引导器选择"
+
+msgid "Both configurations ship in the same FIT and share one kernel and one rootfs; only the device tree differs."
+msgstr "两个配置打进同一个 FIT，共用一份内核和一份 rootfs，只差设备树。"
+
+msgid "Cancel"
+msgstr "取消"
+
+msgid "Configurations"
+msgstr "可用配置"
 
 msgid "Diagnostics"
 msgstr "诊断信息"
 
-msgid "Disabled"
-msgstr "已关闭"
+msgid "Downstream FTTR port"
+msgstr "下行 FTTR 口"
 
-msgid "Downstream FTTR"
-msgstr "下行 FTTR"
+msgid "Environment size"
+msgstr "环境区大小"
 
-msgid "Downstream FTTR turned off."
-msgstr "下行 FTTR 已关闭。"
-
-msgid "Downstream FTTR turned on."
-msgstr "下行 FTTR 已开启。"
-
-msgid "Downstream netdev"
-msgstr "下行网口"
-
-msgid "Enabled"
-msgstr "已开启"
-
-msgid "In effect"
-msgstr "已生效"
+msgid "Environment volumes"
+msgstr "环境变量卷"
 
 msgid "Invalid mode."
 msgstr "无效的模式。"
 
-msgid "Neither the fttr daemon nor the fttr0 interface exists on this device."
-msgstr "本机既没有 fttr 守护进程，也没有 fttr0 网口。"
-
-msgid "Not applied"
-msgstr "未生效"
-
 msgid "Notes"
 msgstr "说明"
 
-msgid "ONU discovery"
-msgstr "ONU 发现"
+msgid "One of the two ubootenv UBI volumes is missing, so no redundant environment can be written."
+msgstr "ubootenv 的两个卷少了一个，无法写入冗余环境。"
 
-msgid "PON MAC TX"
-msgstr "PON MAC 发送"
+msgid "Only the Linux data path disappears. The FMCS FPGA and the downstream laser are initialised by the bootloader and stay powered either way."
+msgstr "消失的只是 Linux 侧的数据通路。FMCS FPGA 与下行激光由引导器初始化，两种配置下都保持上电。"
+
+msgid "Patching boot_production failed."
+msgstr "修补 boot_production 失败。"
+
+msgid "Present"
+msgstr "已存在"
+
+msgid "Reboot"
+msgstr "重启"
+
+msgid "Reboot now"
+msgstr "立即重启"
+
+msgid "Reboot now?"
+msgstr "现在重启？"
 
 msgid "Request failed"
 msgstr "请求失败"
 
-msgid "Saved setting"
-msgstr "已保存的配置"
+msgid "Saved. Reboot to apply."
+msgstr "已保存，重启后生效。"
 
-msgid "Saving /etc/config/fttr failed."
-msgstr "写入 /etc/config/fttr 失败。"
+msgid "Saved. The new configuration becomes active after a reboot."
+msgstr "已保存。重启后新配置才会生效。"
+
+msgid "Saving…"
+msgstr "正在保存…"
 
 msgid "Switch"
-msgstr "开关"
+msgstr "切换配置"
 
-msgid "Takes effect immediately, no reboot. The setting is stored in /etc/config/fttr and survives reboots and upgrades."
-msgstr "立即生效，无需重启。设置写入 /etc/config/fttr，重启与升级后都保留。"
+msgid "Switching is done in the bootloader, so it always needs a reboot. Nothing is written to the FIT itself."
+msgstr "切换在引导器里完成，因此一定需要重启；FIT 本身不会被改写。"
 
-msgid "The FTTR daemon (fttrd) is not running, so the downstream transmitter cannot be controlled from here."
-msgstr "FTTR 守护进程（fttrd）没有运行，无法从这里控制下行发送。"
+msgid "Takes effect after reboot"
+msgstr "重启后生效"
 
-msgid "The daemon gates the PON MAC transmitter together with the downstream laser, so both show off. On a deployment with an upstream OLT, check that the uplink is not affected before leaving it off."
-msgstr "守护进程会把 PON MAC 发送与下行激光一并关掉，因此两者都显示为关闭。在现场带上联 OLT 的环境里，长期关闭前请先确认上联不受影响。"
+msgid "The U-Boot environment cannot be read with the current /etc/fw_env.config. Refusing to write so that a valid copy is not overwritten."
+msgstr "用当前的 /etc/fw_env.config 读不出 U-Boot 环境。为避免覆盖仅存的有效副本，这里拒绝写入。"
 
-msgid "The daemon rejected the change or reported a different state afterwards; the previous setting was restored."
-msgstr "守护进程拒绝了这次修改，或修改后回读的状态不一致；已恢复原来的设置。"
+msgid "The U-Boot environment has never been saved on this device: both ubootenv volumes are still empty. Run saveenv once in the U-Boot console, then reopen this page. Do not let Linux create the environment - fw_setenv would fill in the uboot-envtools default environment and the board would no longer boot."
+msgstr "这台设备的 U-Boot 环境从未保存过：ubootenv 两个卷还是空的。请在 U-Boot 控制台执行一次 saveenv，然后重新打开本页。不要用 Linux 去创建环境——fw_setenv 会写入 uboot-envtools 自带的默认值，设备将无法启动。"
 
-msgid "The downstream GPON transmitter is off. All slave gateways stay disconnected until it is turned back on."
-msgstr "下行 GPON 发送已关闭。所有从网关会保持断链，直到重新开启。"
+msgid "The bootloader already selects this configuration; nothing to do."
+msgstr "引导器已经选中这个配置，无需操作。"
 
-msgid "The micro-OLT is transmitting downstream, so slave gateways can register and come online."
-msgstr "微 OLT 正在下行发送，从网关可以注册上线。"
+msgid "The bootloader will use the selected configuration on the next boot."
+msgstr "引导器将在下次启动时使用所选配置。"
 
-msgid "This switches the downstream GPON transmitter of the micro-OLT. It is the only runtime control the hardware offers; the FPGA keeps its bitstream loaded either way."
-msgstr "这里切换的是微 OLT 的下行 GPON 发送，也是硬件唯一提供的运行期开关；无论开关状态，FPGA 的比特流都保持加载。"
+msgid "The no-FTTR configuration was not found in the running FIT. Flashing an image without it and switching would leave the board at the bootloader prompt, so the switch was refused."
+msgstr "正在运行的 FIT 里找不到 no-FTTR 配置。若换成不带该配置的固件再切换，设备会停在引导器提示符，因此拒绝切换。"
 
-msgid "Transmitter off"
-msgstr "激光已关"
+msgid "The switch rewrites one U-Boot variable; the configuration is chosen at boot time, so a reboot is required."
+msgstr "切换只改写一个 U-Boot 变量；配置在启动时选定，因此必须重启。"
 
 msgid "Turn off"
 msgstr "关闭"
@@ -100,26 +121,20 @@ msgstr "关闭"
 msgid "Turn on"
 msgstr "开启"
 
-msgid "Turning it back on re-runs ONU discovery; slave gateways need roughly half a minute to register again."
-msgstr "重新开启会重跑 ONU 发现，从网关大约需要半分钟才能重新注册。"
-
 msgid "Unavailable"
 msgstr "不可用"
 
 msgid "Unknown method."
 msgstr "未知方法。"
 
-msgid "absent"
-msgstr "不存在"
+msgid "Writing the U-Boot environment failed; the previously active copy is still valid."
+msgstr "写入 U-Boot 环境失败；之前生效的那一份仍然有效。"
 
-msgid "idle"
-msgstr "空闲"
+msgid "boot_production"
+msgstr "boot_production"
 
-msgid "running"
-msgstr "运行中"
+msgid "boot_production is not the an758x stock script, so it is not safe to patch automatically."
+msgstr "boot_production 不是 an758x 的原始脚本，自动修补不安全。"
 
-msgid "unavailable"
-msgstr "取不到"
-
-msgid "unknown"
-msgstr "未知"
+msgid "uboot-envtools is not installed: fw_printenv / fw_setenv are missing."
+msgstr "没有安装 uboot-envtools：缺少 fw_printenv / fw_setenv。"

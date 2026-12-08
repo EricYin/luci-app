@@ -17,18 +17,27 @@ var callSetMode = rpc.declare({
 	expect: { }
 });
 
+var callReboot = rpc.declare({
+	object: 'system',
+	method: 'reboot',
+	expect: { }
+});
+
 var ERROR = {
-	'no-daemon': _('The FTTR daemon (fttrd) is not running, so the downstream transmitter cannot be controlled from here.'),
-	'no-target': _('Neither the fttr daemon nor the fttr0 interface exists on this device.'),
-	'uci-failed': _('Saving /etc/config/fttr failed.'),
-	'verify-failed': _('The daemon rejected the change or reported a different state afterwards; the previous setting was restored.'),
-	'link-failed': _('Changing the fttr0 link state failed.'),
+	'env-blank': _('The U-Boot environment has never been saved on this device: both ubootenv volumes are still empty. Run saveenv once in the U-Boot console, then reopen this page. Do not let Linux create the environment - fw_setenv would fill in the uboot-envtools default environment and the board would no longer boot.'),
+	'env-missing': _('One of the two ubootenv UBI volumes is missing, so no redundant environment can be written.'),
+	'env-bad': _('The U-Boot environment cannot be read with the current /etc/fw_env.config. Refusing to write so that a valid copy is not overwritten.'),
+	'no-envtools': _('uboot-envtools is not installed: fw_printenv / fw_setenv are missing.'),
+	'conf-missing': _('The no-FTTR configuration was not found in the running FIT. Flashing an image without it and switching would leave the board at the bootloader prompt, so the switch was refused.'),
+	'patch-failed': _('Patching boot_production failed.'),
+	'write-failed': _('Writing the U-Boot environment failed; the previously active copy is still valid.'),
+	'unknown-script': _('boot_production is not the an758x stock script, so it is not safe to patch automatically.'),
 	'invalid-mode': _('Invalid mode.'),
 	'unknown-method': _('Unknown method.')
 };
 
 /* Presentation only, scoped to .fttr-page.  Colours come from the theme
- * variables released by cascade.css, with plain fallbacks for older themes. */
+ * variables; no light-theme fallbacks, so dark themes stay readable. */
 var CSS = [
 	'.fttr-page { max-width: 58rem; }',
 	'.fttr-page .cbi-map-descr { line-height: 1.65; }',
@@ -38,7 +47,7 @@ var CSS = [
 	'\tpadding: 0 0 .4rem;',
 	'\tfont-size: 1.125rem;',
 	'\tline-height: 1.6;',
-	'\tborder-bottom: 1px solid var(--border-color-low, #eee);',
+	'\tborder-bottom: 1px solid var(--border-color-low);',
 	'}',
 	'',
 	'.fttr-page .fttr-hero {',
@@ -48,19 +57,18 @@ var CSS = [
 	'\talign-items: center;',
 	'\tmargin: .75rem 0 1.1rem;',
 	'\tpadding: .9rem 1rem;',
-	'\tborder: 1px solid var(--border-color-medium, #ddd);',
-	'\tborder-left: 3px solid var(--border-color-high, #ccc);',
+	'\tborder: 1px solid var(--border-color-medium);',
+	'\tborder-left: 3px solid var(--border-color-high);',
 	'\tborder-radius: 3px;',
-	'\tbackground: var(--background-color-low, #f5f5f5);',
 	'}',
 	'.fttr-page .fttr-hero--on { border-left-color: var(--success-color-high, #00ac59); }',
-	'.fttr-page .fttr-hero--off { border-left-color: var(--border-color-high, #999); }',
+	'.fttr-page .fttr-hero--off { border-left-color: var(--border-color-high); }',
 	'.fttr-page .fttr-hero--warn { border-left-color: var(--warn-color-high, #efbd0b); }',
 	'.fttr-page .fttr-hero__label {',
 	'\tfont-size: .72rem;',
 	'\tfont-weight: 600;',
 	'\tletter-spacing: .06em;',
-	'\tcolor: var(--text-color-medium, #808080);',
+	'\tcolor: var(--text-color-medium);',
 	'}',
 	'.fttr-page .fttr-hero__value {',
 	'\tdisplay: flex;',
@@ -71,12 +79,11 @@ var CSS = [
 	'\tfont-size: 1.35rem;',
 	'\tfont-weight: 600;',
 	'\tline-height: 1.25;',
-	'\tcolor: var(--text-color-high, #000);',
 	'}',
 	'.fttr-page .fttr-hero__hint {',
 	'\tfont-size: .82rem;',
 	'\tline-height: 1.55;',
-	'\tcolor: var(--text-color-medium, #808080);',
+	'\tcolor: var(--text-color-medium);',
 	'}',
 	'',
 	'.fttr-page .fttr-badge {',
@@ -100,9 +107,8 @@ var CSS = [
 	'\tcolor: var(--on-warn-color, #000);',
 	'}',
 	'.fttr-page .fttr-badge--plain {',
-	'\tbackground: var(--background-color-high, #eee);',
-	'\tborder-color: var(--border-color-low, #ddd);',
-	'\tcolor: var(--text-color-medium, #666);',
+	'\tborder-color: var(--border-color-low);',
+	'\tcolor: var(--text-color-medium);',
 	'}',
 	'',
 	'.fttr-page .fttr-actions {',
@@ -117,7 +123,7 @@ var CSS = [
 	'\tmin-width: 0;',
 	'\tfont-size: .82rem;',
 	'\tline-height: 1.55;',
-	'\tcolor: var(--text-color-medium, #808080);',
+	'\tcolor: var(--text-color-medium);',
 	'}',
 	'',
 	'.fttr-page .fttr-rows { width: 100%; border-collapse: collapse; font-size: .85rem; }',
@@ -126,12 +132,12 @@ var CSS = [
 	'\tpadding: .5rem .6rem;',
 	'\ttext-align: left;',
 	'\tvertical-align: top;',
-	'\tborder-bottom: 1px solid var(--border-color-low, #eee);',
+	'\tborder-bottom: 1px solid var(--border-color-low);',
 	'}',
 	'.fttr-page .fttr-rows th {',
 	'\twidth: 12rem;',
 	'\tfont-weight: 500;',
-	'\tcolor: var(--text-color-medium, #808080);',
+	'\tcolor: var(--text-color-medium);',
 	'}',
 	'.fttr-page .fttr-rows tr:last-child th,',
 	'.fttr-page .fttr-rows tr:last-child td { border-bottom: none; }',
@@ -139,20 +145,20 @@ var CSS = [
 	'\tfont-family: var(--font-mono, monospace);',
 	'\tfont-size: .85em;',
 	'\twhite-space: pre-wrap;',
-	'\toverflow-wrap: anywhere;',
+	'\tword-break: break-all;',
 	'}',
 	'.fttr-page .fttr-notes {',
 	'\tmargin: .8rem 0 0;',
 	'\tpadding-left: 1.2rem;',
 	'\tfont-size: .85rem;',
 	'\tline-height: 1.7;',
-	'\tcolor: var(--text-color-medium, #808080);',
+	'\tcolor: var(--text-color-medium);',
 	'}',
 	'',
 	'@media (max-width: 40rem) {',
 	'\t.fttr-page .fttr-rows th { display: block; width: auto; padding-bottom: 0; border-bottom: none; }',
 	'\t.fttr-page .fttr-rows td { display: block; padding-top: .15rem; }',
-	'\t.fttr-page .fttr-rows tr { display: block; border-bottom: 1px solid var(--border-color-low, #eee); }',
+	'\t.fttr-page .fttr-rows tr { display: block; border-bottom: 1px solid var(--border-color-low); }',
 	'\t.fttr-page .fttr-rows tr:last-child { border-bottom: none; }',
 	'\t.fttr-page .fttr-actions .cbi-button { flex: 1 1 100%; }',
 	'}'
@@ -162,111 +168,109 @@ function badge(text, kind) {
 	return E('span', { 'class': 'fttr-badge fttr-badge--' + kind }, [ text ]);
 }
 
-function hint(text) {
-	return E('div', { 'class': 'fttr-hero__hint' }, [ text ]);
-}
-
 function rows(pairs) {
 	return E('table', { 'class': 'fttr-rows' }, pairs.map(function(p) {
-		return E('tr', {}, [
-			E('th', {}, [ p[0] ]),
-			E('td', {}, [ p[1] ])
-		]);
+		return E('tr', {}, [ E('th', {}, [ p[0] ]), E('td', {}, [ p[1] ]) ]);
 	}));
 }
 
-function renderPage(data, handleMode) {
-	var on = (data.mode === 'on');
-	var drift = (data.reason === 'drift');
-	var capable = (data.capable === true || data.capable === 1 || data.capable === '1');
+function mono(text) {
+	return E('span', { 'class': 'fttr-mono' }, [ text ]);
+}
+
+function renderPage(data, handlers) {
+	var on = (data.running === 'fttr');
+	var switchable = (data.capable === true || data.capable === 1 || data.capable === '1');
+	var pending = (data.pending === true || data.pending === 1);
+	var wantOn = (data.mode_env === 'fttr');
+	var wantOff = (data.mode_env === 'nofttr');
 
 	var hero = E('div', {
 		'class': 'fttr-hero ' + (on ? 'fttr-hero--on' : 'fttr-hero--off') +
-			(drift ? ' fttr-hero--warn' : '')
+			(pending ? ' fttr-hero--warn' : '')
 	}, [
-		E('div', { 'style': 'flex:1 1 17rem;min-width:0' }, [
-			E('div', { 'class': 'fttr-hero__label' }, [ _('Downstream FTTR') ]),
+		E('div', { 'style': 'flex:1 1 18rem;min-width:0' }, [
+			E('div', { 'class': 'fttr-hero__label' }, [ _('Downstream FTTR port') ]),
 			E('div', { 'class': 'fttr-hero__value' }, [
-				E('span', {}, [ on ? _('Enabled') : _('Disabled') ]),
-				on ? badge(_('In effect'), 'on') : badge(_('Transmitter off'), 'plain'),
-				drift ? badge(_('Not applied'), 'warn') : E('span', {})
+				E('span', {}, [ on ? _('Present') : _('Absent') ]),
+				on ? badge(data.running, 'on') : badge(data.running, 'plain'),
+				pending ? badge(_('Takes effect after reboot'), 'warn') : E('span', {})
 			]),
-			on
-				? hint(_('The micro-OLT is transmitting downstream, so slave gateways can register and come online.'))
-				: hint(_('The downstream GPON transmitter is off. All slave gateways stay disconnected until it is turned back on.'))
+			E('div', { 'class': 'fttr-hero__hint' }, [
+				on
+					? _('Booted with config-1: the DTB describes the downstream port, so the kernel created fttr0.')
+					: _('Booted with the no-FTTR configuration: the DTB has no downstream port, so there is no fttr0 at all.')
+			])
 		])
 	]);
 
 	var btnOn = E('button', {
 		'class': 'btn cbi-button cbi-button-apply',
-		'disabled': (on || !capable) ? '' : null,
-		'click': function(ev) { ev.preventDefault(); return handleMode('on'); }
+		'disabled': (!switchable || wantOn) ? '' : null,
+		'click': function(ev) { ev.preventDefault(); return handlers.set('on'); }
 	}, [ _('Turn on') ]);
 
 	var btnOff = E('button', {
 		'class': 'btn cbi-button cbi-button-reset',
-		'disabled': (!on || !capable) ? '' : null,
-		'click': function(ev) { ev.preventDefault(); return handleMode('off'); }
+		'disabled': (!switchable || wantOff) ? '' : null,
+		'click': function(ev) { ev.preventDefault(); return handlers.set('off'); }
 	}, [ _('Turn off') ]);
+
+	var note = switchable
+		? (pending
+			? _('The bootloader will use the selected configuration on the next boot.')
+			: (wantOn || wantOff)
+				? _('The bootloader already selects this configuration; nothing to do.')
+				: _('The switch rewrites one U-Boot variable; the configuration is chosen at boot time, so a reboot is required.'))
+		: _('Unavailable') + ': ' + (ERROR[data.reason] || data.reason);
 
 	var actions = E('div', { 'class': 'fttr-actions' }, [
 		btnOn,
 		btnOff,
-		E('div', { 'class': 'fttr-actions__note' }, [
-			capable
-				? _('Takes effect immediately, no reboot. The setting is stored in /etc/config/fttr and survives reboots and upgrades.')
-				: _('Unavailable') + ': ' + (ERROR[data.reason] || data.reason)
-		])
+		E('div', { 'class': 'fttr-actions__note' }, [ note ])
 	]);
 
 	var diag = rows([
-		[ _('Saved setting'), E('span', { 'class': 'fttr-mono' }, [
-			'fttr.optical.downstream_tx_enabled=' + (data.uci_dtx ? '1' : '0')
-		]) ],
-		[ _('Daemon readback'), E('span', { 'class': 'fttr-mono' }, [
-			(data.actual === '' || data.actual === undefined || data.actual === null)
-				? _('unavailable')
-				: 'downstream_tx_enabled: ' + data.actual
-		]) ],
-		[ _('Downstream netdev'), E('span', { 'class': 'fttr-mono' }, [
-			'fttr0: ' + (data.fttr0 || _('absent'))
-		]) ],
-		[ _('ONU discovery'), E('span', { 'class': 'fttr-mono' }, [
-			data.discovery === 'true' ? _('running') : (data.discovery === 'false' ? _('idle') : _('unknown'))
-		]) ],
-		[ _('PON MAC TX'), E('span', { 'class': 'fttr-mono' }, [
-			data.pon_tx === 'true' ? 'on' : (data.pon_tx === 'false' ? 'off' : _('unknown'))
-		]) ]
+		[ _('Bootloader selection'), mono('fit_conf=' + (data.fit_conf || _('(empty)'))) ],
+		[ _('Boot script'), mono(data.script) ],
+		[ _('boot_production'), mono(data.boot_production || _('(unreadable)')) ],
+		[ _('Environment volumes'), mono(data.volumes) ],
+		[ _('Environment size'), mono(data.env_size + (isNaN(Number(data.env_size)) ? '' : ' (0x' + Number(data.env_size).toString(16) + ')')) ],
+		[ _('Configurations'), mono(data.conf_fttr + ' / ' + data.conf_nofttr) ]
 	]);
 
 	var notes = E('ul', { 'class': 'fttr-notes' }, [
-		E('li', {}, [ _('This switches the downstream GPON transmitter of the micro-OLT. It is the only runtime control the hardware offers; the FPGA keeps its bitstream loaded either way.') ]),
-		E('li', {}, [ _('The daemon gates the PON MAC transmitter together with the downstream laser, so both show off. On a deployment with an upstream OLT, check that the uplink is not affected before leaving it off.') ]),
-		E('li', {}, [ _('Turning it back on re-runs ONU discovery; slave gateways need roughly half a minute to register again.') ])
+		E('li', {}, [ _('Both configurations ship in the same FIT and share one kernel and one rootfs; only the device tree differs.') ]),
+		E('li', {}, [ _('Switching is done in the bootloader, so it always needs a reboot. Nothing is written to the FIT itself.') ]),
+		E('li', {}, [ _('Only the Linux data path disappears. The FMCS FPGA and the downstream laser are initialised by the bootloader and stay powered either way.') ])
 	]);
 
-	return [
+	var parts = [
 		hero,
-		E('div', { 'class': 'cbi-section' }, [
-			E('h3', {}, [ _('Switch') ]),
-			actions
-		]),
-		E('div', { 'class': 'cbi-section' }, [
-			E('h3', {}, [ _('Diagnostics') ]),
-			diag
-		]),
-		E('div', { 'class': 'cbi-section' }, [
-			E('h3', {}, [ _('Notes') ]),
-			notes
-		])
+		E('div', { 'class': 'cbi-section' }, [ E('h3', {}, [ _('Switch') ]), actions ])
 	];
+
+	if (pending) {
+		parts.push(E('div', { 'class': 'cbi-section' }, [
+			E('div', { 'class': 'alert-message warning' }, [
+				E('p', {}, [ _('Saved. The new configuration becomes active after a reboot.') ]),
+				E('button', {
+					'class': 'btn cbi-button cbi-button-apply',
+					'click': function(ev) { ev.preventDefault(); return handlers.reboot(); }
+				}, [ _('Reboot now') ])
+			])
+		]));
+	}
+
+	parts.push(E('div', { 'class': 'cbi-section' }, [ E('h3', {}, [ _('Diagnostics') ]), diag ]));
+	parts.push(E('div', { 'class': 'cbi-section' }, [ E('h3', {}, [ _('Notes') ]), notes ]));
+
+	return parts;
 }
 
 function renderError(err) {
 	return E('div', { 'class': 'cbi-section' }, [
-		E('div', { 'class': 'alert-message error' }, [
-			ERROR[err] || (_('Request failed') + ': ' + err)
-		])
+		E('div', { 'class': 'alert-message error' }, [ ERROR[err] || (_('Request failed') + ': ' + err) ])
 	]);
 }
 
@@ -283,41 +287,44 @@ return view.extend({
 
 		function paint(d) {
 			dom.content(root, (d && d.ok)
-				? renderPage(d, handleMode)
+				? renderPage(d, handlers)
 				: renderError(d && d.error ? d.error : 'unknown'));
 		}
 
-		function handleMode(mode) {
-			Array.prototype.forEach.call(root.querySelectorAll('button'), function(b) {
-				b.disabled = true;
-			});
-			ui.showModal(null, [
-				E('p', { 'class': 'spinning' }, [ _('Applying…') ])
-			]);
-			return callSetMode(mode).then(function(res) {
-				ui.hideModal();
-				if (!res || !res.ok)
-					throw new Error((res && res.error) || 'unknown');
-				return callStatus();
-			}).then(function(d) {
-				paint(d);
-				ui.addNotification(null, E('p', {}, [
-					mode === 'on'
-						? _('Downstream FTTR turned on.')
-						: _('Downstream FTTR turned off.')
-				]));
-			}).catch(function(e) {
-				ui.hideModal();
-				ui.addNotification(null, E('p', {}, [
-					ERROR[e.message] || (_('Request failed') + ': ' + e.message)
-				]), 'danger');
-				return callStatus().then(paint).catch(function() {
-					Array.prototype.forEach.call(root.querySelectorAll('button'), function(b) {
-						b.disabled = false;
-					});
+		var handlers = {
+			set: function(mode) {
+				Array.prototype.forEach.call(root.querySelectorAll('button'), function(b) { b.disabled = true; });
+				ui.showModal(null, [ E('p', { 'class': 'spinning' }, [ _('Saving…') ]) ]);
+				return callSetMode(mode).then(function(res) {
+					ui.hideModal();
+					if (!res || !res.ok)
+						throw new Error((res && res.error) || 'unknown');
+					return callStatus();
+				}).then(function(d) {
+					paint(d);
+					ui.addNotification(null, E('p', {}, [ _('Saved. Reboot to apply.') ]));
+				}).catch(function(e) {
+					ui.hideModal();
+					ui.addNotification(null, E('p', {}, [
+						ERROR[e.message] || (_('Request failed') + ': ' + e.message)
+					]), 'danger');
+					return callStatus().then(paint);
 				});
-			});
-		}
+			},
+			reboot: function() {
+				ui.showModal(null, [
+					E('p', {}, [ _('Reboot now?') ]),
+					E('div', { 'class': 'right' }, [
+						E('button', { 'class': 'btn', 'click': ui.hideModal }, [ _('Cancel') ]),
+						' ',
+						E('button', {
+							'class': 'btn cbi-button cbi-button-apply',
+							'click': function() { callReboot(); }
+						}, [ _('Reboot') ])
+					])
+				]);
+			}
+		};
 
 		paint(data || {});
 

@@ -1,21 +1,34 @@
 #!/bin/sh
 # SPDX-License-Identifier: Apache-2.0
 #
-# rpcd exec backend for luci-app-fttr-bootsel.  The ubus object name is the
-# file name, so it stays fttr-bootsel (not the generic "fttr", which belongs
-# to the openwrt-fttr daemon).
+# rpcd exec backend for luci-app-fttr-bootsel.
 #
-# What it switches: the downstream GPON transmitter of the HM2004-DU
-# micro-OLT.  That is one boolean owned by the fttr daemon
-# (/etc/config/fttr: optical.downstream_tx_enabled) and applied with
-# `ubus call fttr optical_set`.  Nothing here touches the U-Boot environment,
-# the FIT or the DTB, so no reboot is involved and the kernel keeps every
-# netdev it created.
+# The switch is a DTB switch: the FIT on the "fit" UBI volume carries two
+# configurations, config-1 (with the downstream FTTR port) and
+# an7581-h3c-hm2004-du-nofttr (without it).  They share one kernel and one
+# rootfs and differ only in the device tree, so selecting a configuration is
+# the same thing as selecting a DTB.
+#
+# U-Boot picks the configuration through `bootm <addr>#<conf>`, so the stock
+# `boot_production` ("... && bootm $loadaddr") has to carry the variable once:
+#
+#     boot_production=... && bootm $loadaddr$fit_conf
+#
+# After that a switch only rewrites fit_conf and costs one env write.
+#
+# Everything here depends on U-Boot having saved its environment at least
+# once.  On a fresh board both ubootenv volumes are still 0xFF, and letting
+# fw_setenv create the environment is NOT safe: it writes uboot-envtools'
+# built-in default (bootcmd=run distro_bootcmd, loadaddr=0x0), which replaces
+# the board's real defaults and leaves it unable to boot.  The backend refuses
+# to write in that state and asks for one `saveenv` in the U-Boot console.
 
 . /usr/share/libubox/jshn.sh
 
-OPT=fttr.optical
-CONF=/etc/config/fttr
+ENVCONF=/etc/fw_env.config
+CONF_FTTR=config-1
+CONF_NOFTTR=an7581-h3c-hm2004-du-nofttr
+FITVOL=fit
 
 reply_error() {
 	json_init
@@ -25,150 +38,234 @@ reply_error() {
 	exit 0
 }
 
-uciget() {
-	local v
+# ---- U-Boot environment -------------------------------------------------
 
-	v=$(uci -q get "$OPT.$1" 2>/dev/null)
-	[ -n "$v" ] || v=$2
-	echo "$v"
+find_volumes() {
+	local d name base
+
+	ENV_DEV=""
+	ENV_SIZE=""
+	for d in /sys/class/ubi/ubi*_*; do
+		[ -r "$d/name" ] || continue
+		name=$(cat "$d/name" 2>/dev/null)
+		base=$(basename "$d")
+		case "$name" in
+			ubootenv) ENV_DEV1="/dev/$base"; ENV_SIZE=$(cat "$d/data_bytes" 2>/dev/null) ;;
+			ubootenv2) ENV_DEV2="/dev/$base" ;;
+		esac
+	done
+	[ -n "$ENV_SIZE" ] || ENV_SIZE=126976
 }
 
-as_bool() {
-	case "$1" in
-		1|true|on|yes) echo true ;;
-		*) echo false ;;
+blank_volume() {
+	# 4 leading 0xFF bytes mean "never saved": crc + flags are still erased.
+	# (od is not in the default image, tr + wc are.)
+	[ "$(dd if="$1" bs=1 count=4 2>/dev/null | tr -d '\377' | wc -c)" = "0" ]
+}
+
+have_envtools() {
+	command -v fw_printenv >/dev/null 2>&1 && command -v fw_setenv >/dev/null 2>&1
+}
+
+# fw_printenv exits 0 even on a bad CRC: it only prints a warning and falls
+# back to the default environment compiled into uboot-envtools (bootcmd=run
+# distro_bootcmd).  Never mistake that for the real environment.
+env_readable() {
+	local out
+
+	[ -f "$ENVCONF" ] || return 1
+	out=$(timeout 5 fw_printenv -n bootcmd 2>&1)
+	case "$out" in
+		*'Bad CRC'*) return 1 ;;
+	esac
+	[ -n "$out" ]
+}
+
+# ok | blank | bad | missing
+env_state() {
+	if [ -z "$ENV_DEV1" ] || [ -z "$ENV_DEV2" ]; then
+		echo missing; return 0
+	fi
+	if env_readable; then
+		echo ok; return 0
+	fi
+	if blank_volume "$ENV_DEV1" && blank_volume "$ENV_DEV2"; then
+		echo blank
+	else
+		echo bad
+	fi
+}
+
+env_config_write() {
+	[ -n "$ENV_DEV1" ] && [ -n "$ENV_DEV2" ] || return 1
+	# Redundant pair: two entries, ENV_SIZE from the volume itself.  A single
+	# entry makes fw_env write a headerless image U-Boot cannot validate.
+	printf '%s 0x0 %s %s 1\n%s 0x0 %s %s 1\n' \
+		"$ENV_DEV1" "$ENV_SIZE" "$ENV_SIZE" \
+		"$ENV_DEV2" "$ENV_SIZE" "$ENV_SIZE" > "$ENVCONF"
+}
+
+env_get() {
+	timeout 5 fw_printenv -n "$1" 2>/dev/null
+}
+
+script_state() {
+	local bp
+
+	bp=$(env_get boot_production)
+	case "$bp" in
+		'') echo unknown ;;
+		*'$fit_conf'*) echo patched ;;
+		*bootm' $loadaddr'*) echo stock ;;
+		*) echo unknown ;;
 	esac
 }
 
-# The daemon owns the hardware.  `ubus list` alone is not enough: the object
-# only appears once fttrd has started, but a stuck daemon can still answer
-# slowly, so the probe is a real call.
-daemon_up() {
-	ubus -S call fttr optical_status >/dev/null 2>&1
+patch_script() {
+	local bp new
+
+	bp=$(env_get boot_production)
+	[ -n "$bp" ] || return 1
+	case "$bp" in
+		*'$fit_conf'*) return 0 ;;
+	esac
+	new=$(printf '%s' "$bp" | sed 's/bootm \$loadaddr/bootm $loadaddr$fit_conf/')
+	[ "$new" != "$bp" ] || return 1
+	timeout 5 fw_setenv boot_production "$new" 2>/dev/null || return 1
+	[ "$(env_get boot_production)" = "$new" ] || return 1
 }
 
-# Echoes true/false as reported by the daemon, or nothing when unavailable.
-read_actual() {
-	local st v
+# ---- FIT -----------------------------------------------------------------
 
-	st=$(ubus call fttr optical_status 2>/dev/null) || return 0
-	json_load "$st" 2>/dev/null || return 0
-	json_select settings 2>/dev/null || return 0
-	json_get_var v downstream_tx_enabled 2>/dev/null
-	echo "$v"
+# The FIT's own FDT sits at the start of the volume and carries every node
+# name as a plain string, so the first 32 KiB are enough to tell whether a
+# configuration exists.  Pointing bootm at a missing configuration drops the
+# board into the bootloader prompt, hence the check.
+fit_volume_dev() {
+	local d
+
+	for d in /sys/class/ubi/ubi*_*; do
+		[ -r "$d/name" ] || continue
+		[ "$(cat "$d/name" 2>/dev/null)" = "$FITVOL" ] || continue
+		echo "/dev/$(basename "$d")"
+		return 0
+	done
+	return 1
+}
+
+conf_present() {
+	local dev out
+
+	dev=$(fit_volume_dev) || return 1
+	out=$(dd if="$dev" bs=1024 count=32 2>/dev/null | strings -a | grep -Fx "$1")
+	[ -n "$out" ]
+}
+
+# ---- methods -------------------------------------------------------------
+
+prepare() {
+	find_volumes
+	have_envtools || return 0
+	env_readable || env_config_write 2>/dev/null
 }
 
 do_status() {
-	local uci_dtx uci_en uci_fec act mode reason st pon discovery fttr0 opt capable
+	local capable=0 reason=ok running mode_env conf="" size script pending
 
-	uci_dtx=$(uciget downstream_tx_enabled 1)
-	uci_en=$(uciget enabled 1)
-	uci_fec=$(uciget fec_enabled 0)
-	if [ -f "$CONF" ]; then opt=1; else opt=0; fi
+	prepare
+	running=$(cat /proc/device-tree/variant 2>/dev/null | tr -d ' \0\n')
+	case "$running" in
+		no-fttr|nofttr) running=nofttr ;;
+		*) [ -e /sys/class/net/fttr0 ] && running=fttr || running=nofttr ;;
+	esac
 
-	# jshn prints booleans as 1/0, so everything below compares numbers.
-	act=$(read_actual)
-	[ -n "$act" ] || act=$uci_dtx
-
-	if [ "$act" = "1" ]; then mode=on; else mode=off; fi
-
-	# pon_mac.tx_enabled and discovery_active are informational only: the
-	# daemon gates the PON MAC transmitter together with the downstream
-	# laser, and stops ONU discovery while it is off.
-	st=$(ubus call fttr optical_status 2>/dev/null)
-	if json_load "$st" 2>/dev/null; then
-		json_get_var discovery discovery_active 2>/dev/null
-		json_select pon_mac 2>/dev/null && {
-			json_get_var pon tx_enabled 2>/dev/null
-			json_select ..
-		}
+	if ! have_envtools; then
+		reason=no-envtools
+	else
+		case "$(env_state)" in
+			ok)
+				capable=1
+				conf=$(env_get fit_conf)
+				script=$(script_state)
+				;;
+			blank) reason=env-blank ;;
+			missing) reason=env-missing ;;
+			*) reason=env-bad ;;
+		esac
 	fi
 
-	fttr0=$(cat /sys/class/net/fttr0/operstate 2>/dev/null)
-
-	reason=ok
-	if ! daemon_up; then
-		reason=no-daemon
-	elif [ "$uci_dtx" != "$act" ]; then
-		reason=drift
-	fi
+	case "$conf" in
+		*"#$CONF_NOFTTR") mode_env=nofttr ;;
+		*"#$CONF_FTTR") mode_env=fttr ;;
+		*) mode_env=none ;;
+	esac
+	[ "$capable" = 1 ] || mode_env=none
 
 	json_init
 	json_add_boolean ok 1
-	if daemon_up; then capable=1; else capable=0; fi
 	json_add_boolean capable "$capable"
 	json_add_string reason "$reason"
-	json_add_string mode "$mode"
-	json_add_boolean uci_dtx "$uci_dtx"
-	json_add_boolean uci_enabled "$uci_en"
-	json_add_boolean uci_fec "$uci_fec"
-	json_add_string actual "$(as_bool "$act")"
-	json_add_boolean config_file "$opt"
-	json_add_string fttr0 "$fttr0"
-	json_add_string discovery "$(as_bool "$discovery")"
-	json_add_string pon_tx "$(as_bool "$pon")"
+	json_add_string running "$running"
+	json_add_string mode_env "$mode_env"
+	if [ "$mode_env" != "none" ] && [ "$mode_env" != "$running" ]; then pending=1; else pending=0; fi
+	json_add_boolean pending "$pending"
+	json_add_string fit_conf "$conf"
+	json_add_string script "$(script_state)"
+	json_add_string boot_production "$(env_get boot_production)"
+	json_add_string env_size "$ENV_SIZE"
+	json_add_string volumes "${ENV_DEV1:-?} ${ENV_DEV2:-?}"
+	json_add_string conf_fttr "$CONF_FTTR"
+	json_add_string conf_nofttr "$CONF_NOFTTR"
 	json_dump
 }
 
 do_set_mode() {
-	local mode des en fec prev act applied verified
+	local mode target conf script changed
 
 	json_get_var mode mode
 	case "$mode" in
-		on) des=1 ;;
-		off) des=0 ;;
+		on) target="#$CONF_FTTR" ;;
+		off) target="#$CONF_NOFTTR" ;;
 		*) reply_error invalid-mode ;;
 	esac
 
-	en=$(uciget enabled 1)
-	fec=$(uciget fec_enabled 0)
-	prev=$(uciget downstream_tx_enabled 1)
+	prepare
+	have_envtools || reply_error no-envtools
 
-	if daemon_up; then
-		uci set "$OPT.downstream_tx_enabled=$des" 2>/dev/null &&
-			uci commit fttr 2>/dev/null
-		[ $? -eq 0 ] || reply_error uci-failed
+	# Never let fw_setenv create the environment from scratch: it would write
+	# uboot-envtools' built-in default and the board would stop booting.
+	case "$(env_state)" in
+		ok) ;;
+		blank) reply_error env-blank ;;
+		missing) reply_error env-missing ;;
+		*) reply_error env-bad ;;
+	esac
 
-		# optical_set takes the whole settings struct: a partial object is
-		# rejected with "Invalid argument".
-		ubus call fttr optical_set \
-			"{\"enabled\":$(as_bool "$en"),\"downstream_tx_enabled\":$(as_bool "$des"),\"fec_enabled\":$(as_bool "$fec")}" \
-			>/dev/null 2>&1 || ubus call fttr config_reload >/dev/null 2>&1
+	if [ "$mode" = off ]; then
+		conf_present "$CONF_NOFTTR" || reply_error conf-missing
+	fi
 
-		sleep 1
-		act=$(read_actual)
-		if [ "$act" != "$des" ]; then
-			# Never leave uci claiming a state the hardware refused.
-			uci set "$OPT.downstream_tx_enabled=$prev" 2>/dev/null
-			uci commit fttr 2>/dev/null
-			ubus call fttr config_reload >/dev/null 2>&1
-			reply_error verify-failed
-		fi
-		applied=1
-		verified=1
-	elif [ -f "$CONF" ]; then
-		# Daemon missing but the config is there: persist only, take effect
-		# when fttrd starts.
-		uci set "$OPT.downstream_tx_enabled=$des" 2>/dev/null &&
-			uci commit fttr 2>/dev/null
-		[ $? -eq 0 ] || reply_error uci-failed
-		applied=0
-		verified=0
-	elif [ -e /sys/class/net/fttr0 ]; then
-		# No daemon at all: degrade to the data plane only.
-		ip link set fttr0 "$([ "$des" = 1 ] && echo up || echo down)" >/dev/null 2>&1 ||
-			reply_error link-failed
-		applied=1
-		verified=0
+	script=$(script_state)
+	case "$script" in
+		patched) ;;
+		stock) patch_script || reply_error patch-failed ;;
+		*) reply_error unknown-script ;;
+	esac
+
+	conf=$(env_get fit_conf)
+	if [ "$conf" = "$target" ]; then
+		changed=0
 	else
-		reply_error no-target
+		timeout 5 fw_setenv fit_conf "$target" 2>/dev/null || reply_error write-failed
+		[ "$(env_get fit_conf)" = "$target" ] || reply_error write-failed
+		changed=1
 	fi
 
 	json_init
 	json_add_boolean ok 1
+	json_add_boolean changed "$changed"
 	json_add_string mode "$mode"
-	json_add_boolean applied "$applied"
-	json_add_boolean verified "$verified"
+	json_add_string fit_conf "$target"
 	json_dump
 }
 
