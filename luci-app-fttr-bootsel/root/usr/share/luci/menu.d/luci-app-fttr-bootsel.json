@@ -1,0 +1,13 @@
+{
+	"admin/system/fttr-bootsel": {
+		"title": "FTTR Switch",
+		"order": 90,
+		"action": {
+			"type": "view",
+			"path": "fttr-bootsel/switch"
+		},
+		"depends": {
+			"acl": [ "luci-app-fttr-bootsel" ]
+		}
+	}
+}
