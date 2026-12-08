@@ -1,0 +1,13 @@
+{
+	"admin/system/fttr": {
+		"title": "fttr状态",
+		"order": 90,
+		"action": {
+			"type": "view",
+			"path": "fttr/switch"
+		},
+		"depends": {
+			"acl": [ "luci-app-fttr" ]
+		}
+	}
+}

@@ -1,0 +1,23 @@
+#!/bin/sh /etc/rc.common
+# SPDX-License-Identifier: Apache-2.0
+#
+# Make sure a usable /etc/fw_env.config exists before anyone opens the LuCI
+# page.  Nothing in the U-Boot environment is modified here on purpose: the
+# boot configuration must only change when an operator asks for it.
+
+START=95
+
+boot() {
+	local msg
+	if ! msg=$(/usr/libexec/fttr-env ensure-config 2>&1); then
+		logger -t fttr "FTTR switch read-only: $msg"
+	fi
+}
+
+reload() {
+	boot
+}
+
+service_triggers() {
+	procd_add_reload_trigger "fttr"
+}

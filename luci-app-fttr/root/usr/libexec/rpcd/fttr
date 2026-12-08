@@ -1,0 +1,152 @@
+#!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
+#
+# rpcd exec backend for luci-app-fttr.
+#
+# The switch is a U-Boot environment change plus a reboot: the FIT shipped for
+# HM2004-DU carries two configurations (config-1 = FTTR, and
+# an7581-h3c-hm2004-du-nofttr), and the bootloader picks one through
+# `bootm <addr>#<conf>`.
+
+. /usr/share/libubox/jshn.sh
+. /usr/libexec/fttr-env
+
+reply_error() {
+	json_init
+	json_add_boolean ok 0
+	json_add_string error "$1"
+	json_dump
+	exit 0
+}
+
+do_status() {
+	local conf cur running script mode_env pending reason capable env_size
+
+	fttr_env_ensure_config >/dev/null 2>&1
+	conf=$FTTR_ENV_CFG
+	cur=$(fttr_env_get "$FTTR_VAR" 2>/dev/null)
+	running=$(fttr_mode_running)
+	script=$(fttr_script_state 2>/dev/null)
+	mode_env=$(fttr_mode_from_conf "$cur")
+	env_size=$(fttr_env_size 2>/dev/null)
+	# An unreadable environment says nothing about the selection - do not
+	# present it as "bootloader default".
+	[ -n "$conf" ] || mode_env=other
+
+	capable=1
+	reason=ok
+	if [ -z "$conf" ]; then
+		capable=0
+		reason=$(fttr_env_reason)
+	elif ! command -v fw_setenv >/dev/null 2>&1; then
+		capable=0
+		reason=no-setenv
+	elif [ "$script" = "unknown" ]; then
+		capable=0
+		reason=unknown-script
+	fi
+
+	if [ "$mode_env" = "$running" ]; then
+		pending=0
+	else
+		pending=1
+	fi
+
+	json_init
+	json_add_boolean ok 1
+	json_add_boolean capable "$capable"
+	json_add_string reason "$reason"
+	json_add_string env_conf "$conf"
+	json_add_string env_size "$env_size"
+	json_add_string volumes "$(fttr_env_volumes | tr '\n' ' ')"
+	json_add_string fit_var "$FTTR_VAR"
+	json_add_string fit_conf "$cur"
+	json_add_string conf_fttr "$FTTR_CONF_FTTR"
+	json_add_string conf_nofttr "$FTTR_CONF_NOFTTR"
+	json_add_string mode_env "$mode_env"
+	json_add_string mode_running "$running"
+	json_add_boolean pending "$pending"
+	json_add_boolean fttr0 "$([ -e /sys/class/net/fttr0 ] && echo 1 || echo 0)"
+	json_add_string boot_production "$(fttr_env_get boot_production 2>/dev/null)"
+	json_add_string script_state "$script"
+	json_dump
+}
+
+do_set_mode() {
+	local mode force target name cur script changed
+
+	json_get_var mode mode
+	json_get_var force force
+	[ -n "$force" ] || force=0
+
+	case "$mode" in
+		fttr) target="#$FTTR_CONF_FTTR" ; name="$FTTR_CONF_FTTR" ;;
+		nofttr) target="#$FTTR_CONF_NOFTTR" ; name="$FTTR_CONF_NOFTTR" ;;
+		*) reply_error invalid-mode ;;
+	esac
+
+	fttr_env_ensure_config >/dev/null 2>&1 || reply_error "$(fttr_env_reason)"
+	command -v fw_setenv >/dev/null 2>&1 || reply_error no-setenv
+
+	# Refuse to point the bootloader at a configuration that is not inside
+	# the FIT: that would drop the board into the Web recovery fallback.
+	# Checked before anything is written, so a refused switch leaves the
+	# environment exactly as it was.
+	case "$force" in
+		1 | true | yes) ;;
+		*) fttr_fit_conf_present "$name" || reply_error conf-missing ;;
+	esac
+
+	script=$(fttr_script_state)
+	if [ "$script" = "stock" ]; then
+		fttr_apply_script || reply_error repair-failed
+	elif [ "$script" != "patched" ]; then
+		reply_error unknown-script
+	fi
+
+	cur=$(fttr_env_get "$FTTR_VAR")
+	if [ "$cur" = "$target" ]; then
+		changed=0
+	else
+		fttr_env_set "$FTTR_VAR" "$target" || reply_error write-failed
+		changed=1
+	fi
+
+	json_init
+	json_add_boolean ok 1
+	json_add_boolean changed "$changed"
+	json_add_string fit_conf "$target"
+	json_dump
+}
+
+do_repair() {
+	local script
+
+	script=$(fttr_script_state)
+	[ "$script" = "patched" ] || [ "$script" = "stock" ] || reply_error unknown-script
+	fttr_apply_script || reply_error repair-failed
+
+	json_init
+	json_add_boolean ok 1
+	json_add_string script_state patched
+	json_dump
+}
+
+case "$1" in
+	list)
+		echo '{ "status": {}, "set_mode": { "mode": "string", "force": "boolean" }, "repair": {} }'
+		;;
+	call)
+		json_load "$(cat 2>/dev/null)"
+		case "$2" in
+			status) do_status ;;
+			set_mode) do_set_mode ;;
+			repair) do_repair ;;
+			*) reply_error unknown-method ;;
+		esac
+		;;
+	*)
+		echo "usage: $0 {list|call <method>}" >&2
+		exit 1
+		;;
+esac

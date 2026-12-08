@@ -10,6 +10,7 @@
 | `luci-app-pon-status` | 0.4.6-r4 | PON 光模块 + 端口速率 + 连接数概览卡片 | 状态 → 概览 | `airoha-ponctl`、`jsonfilter`、`rpcd-mod-file`、`luci-mod-status` |
 | `luci-app-igmpproxy` | 2.0-r1 | igmpproxy 的 Web 配置界面（IPv4 组播转发，纯 JS） | 服务 → IGMP Proxy | `rpcd-mod-file`、`igmpproxy` |
 | `luci-app-ledpanel` | 1.0.0-r2 | 面板 LED 控制与语义守护（PCA9555，光信号/光纤灯按原厂语义） | 系统 → 面板 LED | `rpcd`（装了 `airoha-ponctl` 则作为兜底状态源） |
+| `luci-app-fttr` | 1.1.0-r1 | 下行 FTTR 口开关：切换 FIT 配置并写 U-Boot 环境变量，保存后提示重启 | 系统 → fttr状态 | `uboot-envtools`（airoha target 默认包，固件一般已带） |
 
 
 ---
@@ -25,6 +26,7 @@ luci-app-natmode-0.1.6-r1.apk         luci-app-natmode_0.1.6-r1_all.ipk
 luci-app-pon-status-0.4.6-r4.apk      luci-app-pon-status_0.4.6-r4_all.ipk
 luci-app-igmpproxy-2.0-r1.apk         luci-app-igmpproxy_2.0-r1_all.ipk
 luci-app-ledpanel-1.0.0-r2.apk        luci-app-ledpanel_1.0.0-r2_all.ipk
+luci-app-fttr-1.1.0-r1.apk           luci-app-fttr_1.1.0-r1_all.ipk
 ```
 
 - **`.apk`** 给 OpenWrt **25.12 及之后**（包管理器是 apk）：
@@ -146,6 +148,37 @@ make package/luci-app-pon-status/compile V=s
 - 守护 `START=99`，必须排在 `/etc/init.d/led` 之后，否则 gpio-leds 的默认触发器会把刚写好的状态顶回去。
 - 面板灯是**低有效**，且 `led core` 对「写入与当前相同的 brightness」会短路，所以测试时别只用 `cat brightness` 判断，要连 `trigger` 一起看（`timer` 表示正在闪）。
 - `voice_hook` 规则留了 `voice_cmd` 外部命令钩子，能拿到摘挂机状态时配上去就会亮；默认空着，灯保持熄灭。
+
+
+### luci-app-fttr —— 下行 FTTR 口开关
+
+给 **H3C HM2004-DU** 用的。页面在 **系统 → fttr状态**，把「下行 FTTR 口开还是关」变成一个可切换的选项：同一个 FIT 里打包了两个配置——`config-1` 带下行 FTTR 口（NBQ1、`fttr0`、到 FMCS FPGA 的 USB HSGMII），`an7581-h3c-hm2004-du-nofttr` 不带——引导器按 U-Boot 变量 `fit_conf` 选其中一个。
+
+做法是给原厂 `boot_production` 追加一次 `$fit_conf`，之后切档只改变量：
+
+```text
+boot_production=led $bootled_status on ; run ubi_read_production && bootm $loadaddr$fit_conf
+fit_conf=#config-1
+fit_conf=#an7581-h3c-hm2004-du-nofttr
+```
+
+FIT 配置由引导器在 Linux 起来之前选定，所以**保存一定不会立即生效**。保存成功后页面会给出「需要重启才能生效」的提示条和弹窗，可以直接点「立即重启」；如果所选配置和正在跑的本来就一致，提示会明确说无需重启，不会去骗一次重启。
+
+几个容易踩的点：
+
+- **环境变量是冗余双份**。uboot-an758x 打开了 `CONFIG_AIROHA_UBI_ENV`（`ENV_IS_IN_UBI` + `ENV_REDUNDANT`），单份镜像的布局是 `crc(4) + flags(1) + data`，存在 `ubootenv` / `ubootenv2` 两个 UBI 卷里，`CONFIG_ENV_SIZE = 0x1f000`。u-boot-tools 是按 `fw_env.config` 的**条目数**决定走冗余还是单份的，所以本包生成的配置必须是两行：
+
+  ```text
+  /dev/ubi0_N 0x0 0x1f000 0x1f000 1
+  /dev/ubi0_M 0x0 0x1f000 0x1f000 1
+  ```
+
+  只写一行时 `fw_setenv` 会按单份格式写（没有 flags 字节），U-Boot 校验 CRC 必然失败、退回内置默认环境——表现为「保存成功但重启没变化」，设备上原有的 env 也一起没了。页面启动时会自检：现有 `fw_env.config` 读不出环境就重新生成两行版本，旧的留成 `fw_env.config.orig`。
+- 写入走 `fw_setenv` 的冗余路径：改当前未生效的那一份并递增 flags，写到一半断电仍然有一份有效。两个卷只剩一个时页面**拒绝**切换，因为单卷配置会写出引导器校验不了的镜像。
+- 两个卷都没被 `saveenv` 保存过时（CRC 无效），页面明确提示去 U-Boot 控制台执行一次 `saveenv`，而不是硬写一份残缺环境——那样会把 `bootcmd` 一起弄丢，设备直接起不来。
+- 切换前会确认目标配置真的在 FIT 里：先读 FIT 头的 `totalsize` 再只扫末尾 256 KiB（FIT 卷往往比镜像大，只看卷尾会误判），找不到就拒绝，勾「强制」可跳过。
+- 只改 Linux 侧的数据通路。FPGA 与下行光口由引导器初始化上电，关掉 FTTR **不会**让它们断电。
+- 依赖 `luci-base` 与 `uboot-envtools`（后者是 airoha target 的默认包，固件一般已经带着）。
 
 
 ## 自动构建
