@@ -7,224 +7,119 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=(n > 1);\n"
 
-msgid "No ubootenv UBI volume was found, so there is nothing to read or write. Check that uboot-envtools is installed and that this board really keeps its environment in UBI."
-msgstr "未找到 ubootenv 卷，因此无从读写。请确认已安装 uboot-envtools，且本机确实把环境变量存放在 UBI 中。"
+msgid "Applying…"
+msgstr "正在应用…"
 
-msgid "Only one of the two ubootenv volumes exists. This U-Boot keeps a redundant pair (crc + flags + data), so a single-volume configuration would write an image the bootloader cannot validate."
-msgstr "两个 ubootenv 卷只剩一个。该 U-Boot 使用冗余双份（crc + flags + 数据），只按单卷写入会产生引导器无法校验的环境镜像。"
+msgid "Changing the fttr0 link state failed."
+msgstr "修改 fttr0 网口状态失败。"
 
-msgid "The ubootenv volumes do not hold a valid environment yet: the bootloader has never saved one and falls back to its built-in defaults. Run saveenv once in the U-Boot console, then reload this page."
-msgstr "ubootenv 卷里还没有有效的环境变量：引导器从未保存过，正在使用内置默认值。请在 U-Boot 控制台执行一次 saveenv，然后刷新本页。"
-
-msgid "fw_setenv is missing. Install the uboot-envtools package."
-msgstr "缺少 fw_setenv，请安装 uboot-envtools。"
-
-msgid "boot_production does not look like the an758x default script, so it is not safe to modify automatically. Inspect it before switching."
-msgstr "boot_production 与 an758x 默认脚本不一致，自动修改不安全。请先人工确认再切换。"
-
-msgid "The target configuration was not found inside the running FIT. Flashing an older image would make the bootloader fall back to Web recovery, so the switch was refused. Tick \"force\" only if you are sure the configuration exists."
-msgstr "当前 FIT 里没有找到目标配置。若强行写入，老固件会退到 Web 恢复模式，因此已拒绝。只有确认配置确实存在时才勾选“强制”。"
-
-msgid "Writing the U-Boot environment failed. The previously valid copy was left untouched, so the boot configuration did not change."
-msgstr "写入 U-Boot 环境变量失败。原有有效副本未被改动，启动配置没有变化。"
-
-msgid "Repairing boot_production failed."
-msgstr "修复 boot_production 失败。"
-
-msgid "Invalid mode."
-msgstr "模式无效。"
-
-msgid "Unknown method."
-msgstr "未知方法。"
-
-msgid "Enabled"
-msgstr "已开启"
-
-msgid "Disabled"
-msgstr "已关闭"
-
-msgid "Not recognised"
-msgstr "无法识别"
-
-msgid "Not set"
-msgstr "未设置"
-
-msgid "stock (not patched yet)"
-msgstr "原厂脚本（尚未适配）"
-
-msgid "patched (appends $fit_conf)"
-msgstr "已适配（追加 $fit_conf）"
-
-msgid "unknown"
-msgstr "无法识别"
-
-msgid "Switch failed: "
-msgstr "切换失败："
-
-msgid "The bootloader is already set to this configuration."
-msgstr "引导器已经是这个配置了。"
-
-msgid "Saved. A reboot is required for the new configuration to take effect."
-msgstr "已保存，需要重启才能生效。"
-
-msgid "Saved. The running configuration already matches the selection."
-msgstr "已保存，当前运行的配置与所选配置一致。"
-
-msgid "boot_production now appends $fit_conf. Reload the page."
-msgstr "boot_production 已改为追加 $fit_conf，请刷新页面。"
-
-msgid "Rebooting"
-msgstr "正在重启"
-
-msgid "Waiting for the device to reboot..."
-msgstr "正在等待设备重启……"
-
-msgid "Reboot request failed: "
-msgstr "重启请求失败："
-
-msgid "Reboot required"
-msgstr "需要重启"
-
-msgid "Saved. A reboot is required for the new configuration to take effect, because the FIT configuration is chosen by the bootloader before Linux starts."
-msgstr "已保存，需要重启才能生效：FIT 配置由引导器在 Linux 启动之前选定。"
-
-msgid "Later"
-msgstr "稍后"
-
-msgid "Reboot now"
-msgstr "立即重启"
-
-msgid "The bootloader switches to the new FIT configuration on the next boot."
-msgstr "引导器将在下次启动时切换到新的 FIT 配置。"
-
-msgid "No reboot is needed."
-msgstr "无需重启。"
-
-msgid "A different configuration is selected in the bootloader than the one currently running. Reboot to apply it."
-msgstr "引导器选择的配置与当前运行的不一致，重启后生效。"
-
-msgid "The bootloader is set to a different configuration. The running data path stays as it is until the next reboot."
-msgstr "引导器已指向另一个配置，当前数据通路在下次重启前保持不变。"
-
-msgid "NBQ1 is allocated and fttr0 exists. The FPGA and the downstream optical interface stay powered either way."
-msgstr "已分配 NBQ1 并创建 fttr0 网卡。无论开关状态如何，FPGA 与下行光口都保持上电。"
-
-msgid "NBQ1 is not allocated and no fttr0 netdev is created. The FPGA and the downstream optical interface are still initialised by the bootloader."
-msgstr "不分配 NBQ1，也不创建 fttr0 网卡。FPGA 与下行光口仍由引导器初始化。"
-
-msgid "Invalid environment"
-msgstr "环境变量无效"
-
-msgid "Environment unreadable"
-msgstr "环境变量不可读"
-
-msgid "Downstream FTTR state"
-msgstr "下行 FTTR 状态"
-
-msgid "Reboot to apply"
-msgstr "重启后生效"
-
-msgid "In effect"
-msgstr "已生效"
-
-msgid "Running configuration"
-msgstr "运行中的配置"
-
-msgid "Bootloader selection"
-msgstr "引导器选择"
-
-msgid "fttr0 interface"
-msgstr "fttr0 网卡"
-
-msgid "present"
-msgstr "存在"
-
-msgid "absent"
-msgstr "不存在"
-
-msgid "Enabled - boot config-1"
-msgstr "开启 - 引导 config-1"
-
-msgid "Disabled - boot the no-FTTR configuration"
-msgstr "关闭 - 引导 no-FTTR 配置"
-
-msgid "Save configuration"
-msgstr "保存配置"
-
-msgid "Repair boot script"
-msgstr "修复启动脚本"
-
-msgid "FTTR status"
-msgstr "fttr状态"
-
-msgid "Selects which FIT configuration the bootloader boots."
-msgstr "选择引导器启动哪一个 FIT 配置。"
-
-msgid "Two configurations are shipped in the same FIT: config-1 with the downstream FTTR port (NBQ1, fttr0, USB HSGMII to the FMCS FPGA), and one without it."
-msgstr "同一个 FIT 里打包了两个配置：config-1 带下行 FTTR 口（NBQ1、fttr0、到 FMCS FPGA 的 USB HSGMII），另一个不带。"
-
-msgid "Note: this only changes the Linux-side data path. The FPGA and the downstream optical interface are initialised by the bootloader and cannot be powered off from here."
-msgstr "注意：这里只改变 Linux 侧的数据通路。FPGA 与下行光口由引导器初始化，无法从这里断电。"
-
-msgid "Switch configuration"
-msgstr "切换配置"
-
-msgid "Configuration"
-msgstr "配置"
-
-msgid "Saved to the bootloader environment and applied on the next reboot."
-msgstr "写入引导器环境变量，重启后生效。"
-
-msgid "Switching is unavailable. See the message above for the reason."
-msgstr "当前无法切换，原因见上方提示。"
-
-msgid "Force"
-msgstr "强制"
-
-msgid "Skip the check that the configuration exists in the FIT"
-msgstr "跳过“目标配置存在于 FIT 中”的检查"
+msgid "Daemon readback"
+msgstr "守护进程回读"
 
 msgid "Diagnostics"
 msgstr "诊断信息"
 
-msgid "fit_conf variable"
-msgstr "fit_conf 变量"
+msgid "Disabled"
+msgstr "已关闭"
 
-msgid "(empty)"
-msgstr "（空）"
+msgid "Downstream FTTR"
+msgstr "下行 FTTR"
 
-msgid "boot_production"
-msgstr "boot_production"
+msgid "Downstream FTTR turned off."
+msgstr "下行 FTTR 已关闭。"
 
-msgid "(unreadable)"
-msgstr "（读取失败）"
+msgid "Downstream FTTR turned on."
+msgstr "下行 FTTR 已开启。"
 
-msgid "boot script"
-msgstr "启动脚本"
+msgid "Downstream netdev"
+msgstr "下行网口"
 
-msgid "env volumes"
-msgstr "环境变量卷"
+msgid "Enabled"
+msgstr "已开启"
 
-msgid "(none found)"
-msgstr "（未找到）"
+msgid "In effect"
+msgstr "已生效"
 
-msgid "env size"
-msgstr "环境区大小"
+msgid "Invalid mode."
+msgstr "无效的模式。"
 
-msgid "(unknown)"
-msgstr "（未知）"
+msgid "Neither the fttr daemon nor the fttr0 interface exists on this device."
+msgstr "本机既没有 fttr 守护进程，也没有 fttr0 网口。"
 
-msgid "env config file"
-msgstr "环境配置文件"
+msgid "Not applied"
+msgstr "未生效"
 
-msgid "(none)"
-msgstr "（无）"
+msgid "Notes"
+msgstr "说明"
 
-msgid "How the switch works"
-msgstr "切换原理"
+msgid "ONU discovery"
+msgstr "ONU 发现"
 
-msgid "The stock an758x boot script runs `bootm $loadaddr`, which always uses the FIT default configuration. This page appends $fit_conf to that command once, and afterwards only rewrites the variable:"
-msgstr "an758x 的默认启动脚本是 `bootm $loadaddr`，永远走 FIT 默认配置。本页先把这个命令改成追加 $fit_conf，之后只改变量："
+msgid "PON MAC TX"
+msgstr "PON MAC 发送"
 
-msgid "The environment lives in a redundant pair of UBI volumes (ubootenv and ubootenv2) with a crc and a flags byte per copy; fw_setenv writes the inactive copy and bumps its flags, so an interrupted write can never leave the board without a valid environment."
-msgstr "环境变量存放在 ubootenv 与 ubootenv2 这两个互为冗余的 UBI 卷中，每份都带 crc 与 flags 字节；fw_setenv 只改写当前未生效的那一份并递增其 flags，因此写入中断也不会让设备失去有效环境变量。"
+msgid "Request failed"
+msgstr "请求失败"
+
+msgid "Saved setting"
+msgstr "已保存的配置"
+
+msgid "Saving /etc/config/fttr failed."
+msgstr "写入 /etc/config/fttr 失败。"
+
+msgid "Switch"
+msgstr "开关"
+
+msgid "Takes effect immediately, no reboot. The setting is stored in /etc/config/fttr and survives reboots and upgrades."
+msgstr "立即生效，无需重启。设置写入 /etc/config/fttr，重启与升级后都保留。"
+
+msgid "The FTTR daemon (fttrd) is not running, so the downstream transmitter cannot be controlled from here."
+msgstr "FTTR 守护进程（fttrd）没有运行，无法从这里控制下行发送。"
+
+msgid "The daemon gates the PON MAC transmitter together with the downstream laser, so both show off. On a deployment with an upstream OLT, check that the uplink is not affected before leaving it off."
+msgstr "守护进程会把 PON MAC 发送与下行激光一并关掉，因此两者都显示为关闭。在现场带上联 OLT 的环境里，长期关闭前请先确认上联不受影响。"
+
+msgid "The daemon rejected the change or reported a different state afterwards; the previous setting was restored."
+msgstr "守护进程拒绝了这次修改，或修改后回读的状态不一致；已恢复原来的设置。"
+
+msgid "The downstream GPON transmitter is off. All slave gateways stay disconnected until it is turned back on."
+msgstr "下行 GPON 发送已关闭。所有从网关会保持断链，直到重新开启。"
+
+msgid "The micro-OLT is transmitting downstream, so slave gateways can register and come online."
+msgstr "微 OLT 正在下行发送，从网关可以注册上线。"
+
+msgid "This switches the downstream GPON transmitter of the micro-OLT. It is the only runtime control the hardware offers; the FPGA keeps its bitstream loaded either way."
+msgstr "这里切换的是微 OLT 的下行 GPON 发送，也是硬件唯一提供的运行期开关；无论开关状态，FPGA 的比特流都保持加载。"
+
+msgid "Transmitter off"
+msgstr "激光已关"
+
+msgid "Turn off"
+msgstr "关闭"
+
+msgid "Turn on"
+msgstr "开启"
+
+msgid "Turning it back on re-runs ONU discovery; slave gateways need roughly half a minute to register again."
+msgstr "重新开启会重跑 ONU 发现，从网关大约需要半分钟才能重新注册。"
+
+msgid "Unavailable"
+msgstr "不可用"
+
+msgid "Unknown method."
+msgstr "未知方法。"
+
+msgid "absent"
+msgstr "不存在"
+
+msgid "idle"
+msgstr "空闲"
+
+msgid "running"
+msgstr "运行中"
+
+msgid "unavailable"
+msgstr "取不到"
+
+msgid "unknown"
+msgstr "未知"

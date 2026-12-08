@@ -2,15 +2,20 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 # rpcd exec backend for luci-app-fttr-bootsel.  The ubus object name is the
-# file name, so this stays fttr-bootsel (not the generic "fttr").
+# file name, so it stays fttr-bootsel (not the generic "fttr", which belongs
+# to the openwrt-fttr daemon).
 #
-# The switch is a U-Boot environment change plus a reboot: the FIT shipped for
-# HM2004-DU carries two configurations (config-1 = FTTR, and
-# an7581-h3c-hm2004-du-nofttr), and the bootloader picks one through
-# `bootm <addr>#<conf>`.
+# What it switches: the downstream GPON transmitter of the HM2004-DU
+# micro-OLT.  That is one boolean owned by the fttr daemon
+# (/etc/config/fttr: optical.downstream_tx_enabled) and applied with
+# `ubus call fttr optical_set`.  Nothing here touches the U-Boot environment,
+# the FIT or the DTB, so no reboot is involved and the kernel keeps every
+# netdev it created.
 
 . /usr/share/libubox/jshn.sh
-FTTR_BOOTSEL_LIB=1 . /usr/libexec/fttr-bootsel-env
+
+OPT=fttr.optical
+CONF=/etc/config/fttr
 
 reply_error() {
 	json_init
@@ -20,129 +25,162 @@ reply_error() {
 	exit 0
 }
 
+uciget() {
+	local v
+
+	v=$(uci -q get "$OPT.$1" 2>/dev/null)
+	[ -n "$v" ] || v=$2
+	echo "$v"
+}
+
+as_bool() {
+	case "$1" in
+		1|true|on|yes) echo true ;;
+		*) echo false ;;
+	esac
+}
+
+# The daemon owns the hardware.  `ubus list` alone is not enough: the object
+# only appears once fttrd has started, but a stuck daemon can still answer
+# slowly, so the probe is a real call.
+daemon_up() {
+	ubus -S call fttr optical_status >/dev/null 2>&1
+}
+
+# Echoes true/false as reported by the daemon, or nothing when unavailable.
+read_actual() {
+	local st v
+
+	st=$(ubus call fttr optical_status 2>/dev/null) || return 0
+	json_load "$st" 2>/dev/null || return 0
+	json_select settings 2>/dev/null || return 0
+	json_get_var v downstream_tx_enabled 2>/dev/null
+	echo "$v"
+}
+
 do_status() {
-	local conf cur running script mode_env pending reason capable env_size
+	local uci_dtx uci_en uci_fec act mode reason st pon discovery fttr0 opt capable
 
-	fttr_env_ensure_config >/dev/null 2>&1
-	conf=$FTTR_ENV_CFG
-	cur=$(fttr_env_get "$FTTR_VAR" 2>/dev/null)
-	running=$(fttr_mode_running)
-	script=$(fttr_script_state 2>/dev/null)
-	mode_env=$(fttr_mode_from_conf "$cur")
-	env_size=$(fttr_env_size 2>/dev/null)
-	# An unreadable environment says nothing about the selection - do not
-	# present it as "bootloader default".
-	[ -n "$conf" ] || mode_env=other
+	uci_dtx=$(uciget downstream_tx_enabled 1)
+	uci_en=$(uciget enabled 1)
+	uci_fec=$(uciget fec_enabled 0)
+	if [ -f "$CONF" ]; then opt=1; else opt=0; fi
 
-	capable=1
-	reason=ok
-	if [ -z "$conf" ]; then
-		capable=0
-		reason=$(fttr_env_reason)
-	elif ! command -v fw_setenv >/dev/null 2>&1; then
-		capable=0
-		reason=no-setenv
-	elif [ "$script" = "unknown" ]; then
-		capable=0
-		reason=unknown-script
+	# jshn prints booleans as 1/0, so everything below compares numbers.
+	act=$(read_actual)
+	[ -n "$act" ] || act=$uci_dtx
+
+	if [ "$act" = "1" ]; then mode=on; else mode=off; fi
+
+	# pon_mac.tx_enabled and discovery_active are informational only: the
+	# daemon gates the PON MAC transmitter together with the downstream
+	# laser, and stops ONU discovery while it is off.
+	st=$(ubus call fttr optical_status 2>/dev/null)
+	if json_load "$st" 2>/dev/null; then
+		json_get_var discovery discovery_active 2>/dev/null
+		json_select pon_mac 2>/dev/null && {
+			json_get_var pon tx_enabled 2>/dev/null
+			json_select ..
+		}
 	fi
 
-	if [ "$mode_env" = "$running" ]; then
-		pending=0
-	else
-		pending=1
+	fttr0=$(cat /sys/class/net/fttr0/operstate 2>/dev/null)
+
+	reason=ok
+	if ! daemon_up; then
+		reason=no-daemon
+	elif [ "$uci_dtx" != "$act" ]; then
+		reason=drift
 	fi
 
 	json_init
 	json_add_boolean ok 1
+	if daemon_up; then capable=1; else capable=0; fi
 	json_add_boolean capable "$capable"
 	json_add_string reason "$reason"
-	json_add_string env_conf "$conf"
-	json_add_string env_size "$env_size"
-	json_add_string volumes "$(fttr_env_volumes | tr '\n' ' ')"
-	json_add_string fit_var "$FTTR_VAR"
-	json_add_string fit_conf "$cur"
-	json_add_string conf_fttr "$FTTR_CONF_FTTR"
-	json_add_string conf_nofttr "$FTTR_CONF_NOFTTR"
-	json_add_string mode_env "$mode_env"
-	json_add_string mode_running "$running"
-	json_add_boolean pending "$pending"
-	json_add_boolean fttr0 "$([ -e /sys/class/net/fttr0 ] && echo 1 || echo 0)"
-	json_add_string boot_production "$(fttr_env_get boot_production 2>/dev/null)"
-	json_add_string script_state "$script"
+	json_add_string mode "$mode"
+	json_add_boolean uci_dtx "$uci_dtx"
+	json_add_boolean uci_enabled "$uci_en"
+	json_add_boolean uci_fec "$uci_fec"
+	json_add_string actual "$(as_bool "$act")"
+	json_add_boolean config_file "$opt"
+	json_add_string fttr0 "$fttr0"
+	json_add_string discovery "$(as_bool "$discovery")"
+	json_add_string pon_tx "$(as_bool "$pon")"
 	json_dump
 }
 
 do_set_mode() {
-	local mode force target name cur script changed
+	local mode des en fec prev act applied verified
 
 	json_get_var mode mode
-	json_get_var force force
-	[ -n "$force" ] || force=0
-
 	case "$mode" in
-		fttr) target="#$FTTR_CONF_FTTR" ; name="$FTTR_CONF_FTTR" ;;
-		nofttr) target="#$FTTR_CONF_NOFTTR" ; name="$FTTR_CONF_NOFTTR" ;;
+		on) des=1 ;;
+		off) des=0 ;;
 		*) reply_error invalid-mode ;;
 	esac
 
-	fttr_env_ensure_config >/dev/null 2>&1 || reply_error "$(fttr_env_reason)"
-	command -v fw_setenv >/dev/null 2>&1 || reply_error no-setenv
+	en=$(uciget enabled 1)
+	fec=$(uciget fec_enabled 0)
+	prev=$(uciget downstream_tx_enabled 1)
 
-	# Refuse to point the bootloader at a configuration that is not inside
-	# the FIT: that would drop the board into the Web recovery fallback.
-	# Checked before anything is written, so a refused switch leaves the
-	# environment exactly as it was.
-	case "$force" in
-		1 | true | yes) ;;
-		*) fttr_fit_conf_present "$name" || reply_error conf-missing ;;
-	esac
+	if daemon_up; then
+		uci set "$OPT.downstream_tx_enabled=$des" 2>/dev/null &&
+			uci commit fttr 2>/dev/null
+		[ $? -eq 0 ] || reply_error uci-failed
 
-	script=$(fttr_script_state)
-	if [ "$script" = "stock" ]; then
-		fttr_apply_script || reply_error repair-failed
-	elif [ "$script" != "patched" ]; then
-		reply_error unknown-script
-	fi
+		# optical_set takes the whole settings struct: a partial object is
+		# rejected with "Invalid argument".
+		ubus call fttr optical_set \
+			"{\"enabled\":$(as_bool "$en"),\"downstream_tx_enabled\":$(as_bool "$des"),\"fec_enabled\":$(as_bool "$fec")}" \
+			>/dev/null 2>&1 || ubus call fttr config_reload >/dev/null 2>&1
 
-	cur=$(fttr_env_get "$FTTR_VAR")
-	if [ "$cur" = "$target" ]; then
-		changed=0
+		sleep 1
+		act=$(read_actual)
+		if [ "$act" != "$des" ]; then
+			# Never leave uci claiming a state the hardware refused.
+			uci set "$OPT.downstream_tx_enabled=$prev" 2>/dev/null
+			uci commit fttr 2>/dev/null
+			ubus call fttr config_reload >/dev/null 2>&1
+			reply_error verify-failed
+		fi
+		applied=1
+		verified=1
+	elif [ -f "$CONF" ]; then
+		# Daemon missing but the config is there: persist only, take effect
+		# when fttrd starts.
+		uci set "$OPT.downstream_tx_enabled=$des" 2>/dev/null &&
+			uci commit fttr 2>/dev/null
+		[ $? -eq 0 ] || reply_error uci-failed
+		applied=0
+		verified=0
+	elif [ -e /sys/class/net/fttr0 ]; then
+		# No daemon at all: degrade to the data plane only.
+		ip link set fttr0 "$([ "$des" = 1 ] && echo up || echo down)" >/dev/null 2>&1 ||
+			reply_error link-failed
+		applied=1
+		verified=0
 	else
-		fttr_env_set "$FTTR_VAR" "$target" || reply_error write-failed
-		changed=1
+		reply_error no-target
 	fi
 
 	json_init
 	json_add_boolean ok 1
-	json_add_boolean changed "$changed"
-	json_add_string fit_conf "$target"
-	json_dump
-}
-
-do_repair() {
-	local script
-
-	script=$(fttr_script_state)
-	[ "$script" = "patched" ] || [ "$script" = "stock" ] || reply_error unknown-script
-	fttr_apply_script || reply_error repair-failed
-
-	json_init
-	json_add_boolean ok 1
-	json_add_string script_state patched
+	json_add_string mode "$mode"
+	json_add_boolean applied "$applied"
+	json_add_boolean verified "$verified"
 	json_dump
 }
 
 case "$1" in
 	list)
-		echo '{ "status": {}, "set_mode": { "mode": "string", "force": "boolean" }, "repair": {} }'
+		echo '{ "status": {}, "set_mode": { "mode": "string" } }'
 		;;
 	call)
 		json_load "$(cat 2>/dev/null)"
 		case "$2" in
 			status) do_status ;;
 			set_mode) do_set_mode ;;
-			repair) do_repair ;;
 			*) reply_error unknown-method ;;
 		esac
 		;;

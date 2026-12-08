@@ -4,24 +4,25 @@
 
 include $(TOPDIR)/rules.mk
 
-# Deliberately not "luci-app-fttr": that name belongs to the FTTR management
-# UI in LazuliKao/luci-app-fttr, and the two packages would then claim the
-# same package name, package/<name>.json menu + ACL files, /etc/init.d/<name>,
-# the "fttr" ubus object and the fttr.zh-cn.lmo catalog.  Everything shipped
-# by this package is namespaced to fttr-bootsel for that reason.
 PKG_NAME:=luci-app-fttr-bootsel
-PKG_VERSION:=1.2.0
+PKG_VERSION:=2.0.0
 PKG_RELEASE:=1
 PKG_LICENSE:=Apache-2.0
 
-LUCI_TITLE:=FTTR boot configuration selector for the H3C HM2004-DU
-LUCI_DESCRIPTION:=Selects between the FTTR and no-FTTR FIT configuration by \
-	rewriting the U-Boot environment, then reboots.
+LUCI_TITLE:=FTTR downstream on/off switch for the H3C HM2004-DU
+LUCI_DESCRIPTION:=Turns the downstream GPON transmitter of the FTTR micro-OLT \
+	on or off at runtime through the openwrt-fttr daemon, no reboot needed.
 LUCI_URL:=https://github.com/qwe-qaq/luci-app
-# luci-base: the view is a LuCI JS view (view/rpc/ui/dom), luci.mk does not
-# add it implicitly.  uboot-envtools: provides fw_printenv/fw_setenv, and the
-# /etc/fw_env.config conffile this app regenerates for the ubootenv volumes.
-LUCI_DEPENDS:=+luci-base +uboot-envtools
+# The package name is kept from the earlier boot-selector version so that the
+# package can be upgraded in place and keeps its menu key, ACL key and ubus
+# object.  Everything it ships is still namespaced to fttr-bootsel, so it does
+# not collide with luci-app-fttr (the FTTR management UI) or with its "fttr"
+# ubus object.
+#
+# luci-base: the view is a LuCI JS view (view/rpc/ui/dom); luci.mk does not add
+# it implicitly.  Nothing else is needed - uboot-envtools is gone because this
+# version never touches the U-Boot environment.
+LUCI_DEPENDS:=+luci-base
 LUCI_PKGARCH:=all
 
 include $(TOPDIR)/feeds/luci/luci.mk
