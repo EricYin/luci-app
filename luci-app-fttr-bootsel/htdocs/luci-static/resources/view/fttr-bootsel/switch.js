@@ -27,8 +27,7 @@ var ERROR = {
 	'volumes-missing': _('The ubootenv / ubootenv2 UBI volumes are missing, so there is nowhere to store the selection.'),
 	'env-tools-missing': _('uboot-envtools is not installed, so the environment cannot be read or written.'),
 	'volume-set-missing': _('The fit UBI volume is missing.'),
-	'image-missing': _('The environment image shipped with this package is missing.'),
-	'image-bad': _('The environment image shipped with this package has the wrong size.'),
+	'boot-var-missing': _('The boot script reads neither $fit_conf nor $bootconf, so there is no variable to switch.'),
 	'conf-missing': _('One of the two FIT configurations was not found in the running FIT. Writing a selection that does not exist would leave the board at the bootloader prompt, so it was refused.'),
 	'write-failed': _('Writing the U-Boot environment failed. The previously stored copy is still valid, so the board keeps booting the way it does now.'),
 	'verify-failed': _('The environment was written but does not read back as expected; nothing else was changed.'),
@@ -412,14 +411,9 @@ function renderPage(data, handlers) {
 	var envLabel = {
 		'ok': _('valid, in use'),
 		'default': _('bad CRC: U-Boot is using the environment built into it'),
-		'seed': _('valid but not wired to the boot script'),
 		'missing': _('volumes not found'),
 		'missing-tools': _('uboot-envtools is not installed')
 	}[data.env] || data.env;
-
-	var methodLabel = (data.method === 'env')
-		? _('fw_setenv, one variable only')
-		: _('stock environment image');
 
 	parts.push(
 		E('h3', { 'class': 'fttr-section' }, [ _('Boot diagnostics') ]),
@@ -427,7 +421,6 @@ function renderPage(data, handlers) {
 			table([
 				[ _('Device tree in use'), mono((data.variant || '?') + '  (' + (data.bootconf || _('(unreported)')) + ')') ],
 				[ _('Selection for next boot'), mono((data.envvar || 'fit_conf') + '=' + (data.fit_conf || _('(empty)')) + (data.wired ? '' : '  [' + _('boot script not wired') + ']')) ],
-				[ _('Edit method'), mono(methodLabel) ],
 				[ _('Environment volumes'), mono(data.volumes + '  ' + data.env_size + ' B each') ],
 				[ _('Environment state'), mono(envLabel) ],
 				[ _('Configurations in the FIT'), mono(data.conf_on + ' / ' + data.conf_off) ]

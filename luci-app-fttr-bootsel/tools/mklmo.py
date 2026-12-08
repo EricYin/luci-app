@@ -1,20 +1,14 @@
 #!/usr/bin/env python3
 """Compile a LuCI .po file into a LuCI .lmo, without the OpenWrt SDK.
 
-LuCI does not use GNU .mo: the file is a flat string pool followed by a
-big-endian index of (key_hash, val_id, offset, length) sorted by key_hash,
-and a trailing u32 with the pool length.  The header entry is stored with
-key 0 / val_id 0 and carries the Plural-Forms line, which the loader reads
-verbatim.
+LuCI does not use GNU .mo: a flat string pool, then a big-endian index of
+(key_hash, val_id, offset, length) sorted by key_hash, then a u32 holding the
+pool length.  The header entry (key 0) carries the Plural-Forms line, which
+the loader reads verbatim - the catalogs on this firmware all say
+"nplurals=1; plural=0", not the GNU default.
 
-Two things are easy to get wrong and both fail silently:
-
-  * Strings must be raw UTF-8.  Decoding the .po bytes as latin-1 and
-    re-encoding turns every Chinese string into mojibake, which the page
-    then renders as "å¼å¯".
-  * The loader takes Plural-Forms from the header as-is; leaving the
-    default "nplurals=2; plural=(n > 1)" makes plural lookups wrong, so
-    the catalogs on this firmware all say "nplurals=1; plural=0".
+Strings are written as raw UTF-8; passing them through latin-1 mangling turns
+every Chinese string into mojibake.
 
 Usage: tools/mklmo.py po/zh_Hans/fttr-bootsel.po fttr-bootsel.zh-cn.lmo
 """

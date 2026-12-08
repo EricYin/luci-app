@@ -10,7 +10,7 @@
 | `luci-app-pon-status` | 0.4.6-r4 | PON 光模块 + 端口速率 + 连接数概览卡片 | 状态 → 概览 | `airoha-ponctl`、`jsonfilter`、`rpcd-mod-file`、`luci-mod-status` |
 | `luci-app-igmpproxy` | 2.0-r1 | igmpproxy 的 Web 配置界面（IPv4 组播转发，纯 JS） | 服务 → IGMP Proxy | `rpcd-mod-file`、`igmpproxy` |
 | `luci-app-ledpanel` | 1.0.0-r2 | 面板 LED 控制与语义守护（PCA9555，光信号/光纤灯按原厂语义） | 系统 → 面板 LED | `rpcd`（装了 `airoha-ponctl` 则作为兜底状态源） |
-| `luci-app-fttr-bootsel` | 3.1.0-r1 | 下行 FTTR 口开关（DTB）：用 `fw_setenv` 改 U-Boot 的 `fit_conf`，让内核用不带下行口的设备树启动；重启生效 | 系统 → FTTR 开关 | `luci-base`、`uboot-envtools` |
+| `luci-app-fttr-bootsel` | 3.2.0-r1 | 下行 FTTR 口开关（DTB）：用 `fw_setenv` 改 U-Boot 的 `fit_conf`，让内核用不带下行口的设备树启动；重启生效 | 系统 → FTTR 开关 | `luci-base`、`uboot-envtools` |
 
 
 ---
@@ -26,7 +26,7 @@ luci-app-natmode-0.1.6-r1.apk         luci-app-natmode_0.1.6-r1_all.ipk
 luci-app-pon-status-0.4.6-r4.apk      luci-app-pon-status_0.4.6-r4_all.ipk
 luci-app-igmpproxy-2.0-r1.apk         luci-app-igmpproxy_2.0-r1_all.ipk
 luci-app-ledpanel-1.0.0-r2.apk        luci-app-ledpanel_1.0.0-r2_all.ipk
-luci-app-fttr-bootsel-3.1.0-r1.apk    luci-app-fttr-bootsel_3.1.0-r1_all.ipk
+luci-app-fttr-bootsel-3.2.0-r1.apk    luci-app-fttr-bootsel_3.2.0-r1_all.ipk
 ```
 
 - **`.apk`** 给 OpenWrt **25.12 及之后**（包管理器是 apk）：
@@ -247,11 +247,6 @@ CONFIG_ENV_DEFAULT_ENV_TEXT_FILE="defenvs/an7581_h3c_hm2004-du_env"
 设备名写成 `/dev/ubi0:卷名`，`fw_env` 会去 `/sys/class/ubi` 里按名字找卷号，卷序变了也不受影响。
 这份配置随包安装（`root/etc/fw_env.config`）。
 
-`ubootenv` / `ubootenv2` 两份 `env-on.bin` / `env-off.bin` 还留在包里，但只在一种情况下用：
-环境变量里 `boot_production` 既没引用 `$fit_conf` 也没引用 `$bootconf`（很老的固件），
-没有变量可改，这时才整卷写一份带 `fit_conf` 的出厂环境，把启动脚本接上。
-生成脚本仍在 `tools/mkenv.py`，产物可复现。
-
 #### 两种写法都能开机：`fit_conf` 与 `bootconf`
 
 装在这台机器上的固件用 `bootm $loadaddr$fit_conf` + `fit_conf=#config-1`；
@@ -282,9 +277,9 @@ ubus call fttr-bootsel set_mode '{"mode":"off"}'   # on | off
 
 #### 依赖与升级
 
-依赖 `luci-base` + `uboot-envtools`（3.0.0 一度不依赖它，3.1.0 起改回用它）。
-包内自带 `/etc/fw_env.config`，装包即生效；2.x 遗留的 `/etc/init.d/fttr-bootsel`、
-`/usr/libexec/fttr-bootsel-env` 可以直接删。包名、菜单键、ACL 键、ubus 对象名都没动，可以原地升级。
+依赖 `luci-base` + `uboot-envtools`；包内自带 `/etc/fw_env.config`，装包即生效。
+2.x 遗留的 `/etc/init.d/fttr-bootsel`、`/usr/libexec/fttr-bootsel-env` 可以直接删。
+包名、菜单键、ACL 键、ubus 对象名都没动，可以原地升级。
 
 > 只消失 Linux 侧的数据通路。FMCS FPGA 与下行激光由引导器初始化，两种配置下都保持上电。
 

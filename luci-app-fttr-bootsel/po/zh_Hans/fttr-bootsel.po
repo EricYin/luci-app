@@ -46,9 +46,6 @@ msgstr "正在使用的设备树"
 msgid "Downstream FTTR status"
 msgstr "下行 FTTR 状态"
 
-msgid "Edit method"
-msgstr "写入方式"
-
 msgid "Environment state"
 msgstr "环境变量状态"
 
@@ -130,6 +127,9 @@ msgstr "运行期 FIT 卷是只读映射（它承载运行中的 rootfs），所
 msgid "The board reboots into the selected configuration. The page reloads in about a minute."
 msgstr "设备会重启进入所选配置，大约一分钟后页面恢复。"
 
+msgid "The boot script reads neither $fit_conf nor $bootconf, so there is no variable to switch."
+msgstr "启动脚本既没有引用 $fit_conf 也没有引用 $bootconf，没有可改的变量。"
+
 msgid "The bootloader will use the selected configuration on the next boot."
 msgstr "引导器将在下次启动时使用所选配置。"
 
@@ -141,12 +141,6 @@ msgstr "设备树里有下行口，内核因此创建了 fttr0。无论开关状
 
 msgid "The device tree has no downstream port, so there is no fttr0 at all. The FPGA and the downstream laser stay powered either way."
 msgstr "设备树里没有下行口，系统不会创建 fttr0。无论开关状态如何，FPGA 与下行光口都保持上电。"
-
-msgid "The environment image shipped with this package has the wrong size."
-msgstr "本软件包自带的环境变量镜像大小不对。"
-
-msgid "The environment image shipped with this package is missing."
-msgstr "本软件包自带的环境变量镜像缺失。"
 
 msgid "The environment was written but does not read back as expected; nothing else was changed."
 msgstr "环境变量已写入，但回读结果不符；其他内容没有改动。"
@@ -196,20 +190,11 @@ msgstr "启动脚本未接入"
 msgid "fttr0 interface"
 msgstr "fttr0 网卡"
 
-msgid "fw_setenv, one variable only"
-msgstr "fw_setenv（只改变量）"
-
-msgid "stock environment image"
-msgstr "出厂环境镜像"
-
 msgid "uboot-envtools is not installed"
 msgstr "未安装 uboot-envtools"
 
 msgid "uboot-envtools is not installed, so the environment cannot be read or written."
 msgstr "未安装 uboot-envtools，环境变量读不了也写不了。"
-
-msgid "valid but not wired to the boot script"
-msgstr "有效，但启动脚本没有引用它"
 
 msgid "valid, in use"
 msgstr "有效，正在使用"
