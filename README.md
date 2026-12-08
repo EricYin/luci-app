@@ -152,7 +152,7 @@ make package/luci-app-pon-status/compile V=s
 
 ### luci-app-fttr-bootsel —— 下行 FTTR 口开关（DTB）
 
-给 **H3C HM2004-DU** 用的。页面在 **系统 → FTTR 开关**，两个按钮：开启 / 关闭下行 FTTR 口。
+给 **H3C HM2004-DU** 用的。页面在 **系统 → FTTR 开关**：上面一张状态卡（当前状态、「已生效 / 重启后生效」、三个小方块分别显示运行中的配置、引导器选择、fttr0 网卡），中间「切换配置」下拉框选开启或关闭后点保存，下面「启动诊断」列出实际生效的引导参数。
 切的是**设备树**：同一个 FIT 里打了两个配置，共用一份 kernel 和一份 rootfs，只差 DTB。
 
 | 配置 | DTB | `variant` | 下行口 |

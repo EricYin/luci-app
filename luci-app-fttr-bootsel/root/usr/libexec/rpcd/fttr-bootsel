@@ -202,11 +202,14 @@ do_status() {
 }
 
 # Write one prebuilt environment image into both volumes and read it back.
+# force=1 skips the FIT membership check; the caller is expected to have warned.
 do_write_env() {
-	local mode="$1" img v1 v2 want
+	local mode="$1" force="$2" img v1 v2 want name
 
 	img="$ENVDIR/env-$mode.bin"
 	want=$(conf_of "$mode")
+	name="$NAME_ON"
+	[ "$mode" = off ] && name="$NAME_OFF"
 
 	v1=$(vol_dev ubootenv)
 	v2=$(vol_dev ubootenv2)
@@ -214,11 +217,7 @@ do_write_env() {
 	[ -f "$img" ] || reply_error image-missing
 	[ "$(wc -c < "$img")" = "$ENV_SIZE" ] || reply_error image-bad
 
-	if [ "$mode" = off ]; then
-		fit_has "$NAME_OFF" || reply_error conf-missing
-	else
-		fit_has "$NAME_ON" || reply_error conf-missing
-	fi
+	[ "$force" = 1 ] || fit_has "$name" || reply_error conf-missing
 
 	cp -f "$img" /tmp/.fttr-env.img || reply_error write-failed
 	if ! ubiupdatevol "$v1" /tmp/.fttr-env.img; then
@@ -237,14 +236,20 @@ do_write_env() {
 }
 
 do_set_mode() {
-	local mode="" want cur bp
+	local mode="" force=0 want cur bp
 
 	json_load "$(cat)"
 	json_get_var mode mode
+	json_get_var force force
 
 	case "$mode" in
 		on|off) ;;
 		*) reply_error invalid-mode ;;
+	esac
+
+	case "$force" in
+		1|true|yes|on) force=1 ;;
+		*) force=0 ;;
 	esac
 
 	# Idempotent: leave the flash alone when the selection is already in place.
@@ -256,12 +261,12 @@ do_set_mode() {
 		return 0
 	fi
 
-	do_write_env "$mode"
+	do_write_env "$mode" "$force"
 }
 
 case "$1" in
 	list)
-		echo '{ "status": {}, "set_mode": { "mode": "str" } }'
+		echo '{ "status": {}, "set_mode": { "mode": "str", "force": "bool" } }'
 		;;
 	call)
 		case "$2" in

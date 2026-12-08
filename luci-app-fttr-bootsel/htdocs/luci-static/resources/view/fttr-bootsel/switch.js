@@ -13,7 +13,7 @@ var callStatus = rpc.declare({
 var callSetMode = rpc.declare({
 	object: 'fttr-bootsel',
 	method: 'set_mode',
-	params: [ 'mode' ],
+	params: [ 'mode', 'force' ],
 	expect: { }
 });
 
@@ -35,200 +35,378 @@ var ERROR = {
 	'unknown-method': _('Unknown method.')
 };
 
-/* Presentation only, scoped to .fttr-page.  Colours come from the theme
- * variables; no light-theme fallbacks, so dark themes stay readable. */
+/* Presentation only, scoped to .fttr-page.  Everything is expressed with the
+ * theme tokens so the page follows light and dark mode without a second
+ * palette; the few tints mix those tokens instead of hardcoding colours. */
 var CSS = [
-	'.fttr-page { max-width: 58rem; }',
-	'.fttr-page .cbi-map-descr { line-height: 1.65; }',
-	'.fttr-page .cbi-section { margin: 1.5rem 0 0; }',
-	'.fttr-page .cbi-section > h3 {',
-	'\tmargin: 0 0 .8rem;',
-	'\tpadding: 0 0 .4rem;',
-	'\tfont-size: 1.125rem;',
-	'\tline-height: 1.6;',
-	'\tborder-bottom: 1px solid var(--border-color-low);',
+	'.fttr-page { width: 100%; }',
+	'.fttr-page .fttr-section {',
+	'\tmargin: 1.5rem 0 0;',
+	'\tpadding: 0;',
+	'\tfont-size: 1.05rem;',
+	'\tfont-weight: 600;',
+	'\tline-height: 1.4;',
+	'\tcolor: var(--text-strong);',
+	'\tbackground: none;',
+	'\tborder-radius: 0;',
+	'}',
+	'.fttr-page .fttr-section:first-child { margin-top: 0; }',
+	'',
+	'.fttr-page .fttr-card {',
+	'\tpadding: 1rem 1.15rem;',
+	'\tborder: 1px solid var(--border-subtle);',
+	'\tborder-radius: 12px;',
+	'\tbackground: var(--surface-color);',
 	'}',
 	'',
 	'.fttr-page .fttr-hero {',
 	'\tdisplay: flex;',
 	'\tflex-wrap: wrap;',
-	'\tgap: .9rem 1.4rem;',
+	'\tgap: 1rem 1.5rem;',
 	'\talign-items: center;',
-	'\tmargin: .75rem 0 1.1rem;',
-	'\tpadding: .9rem 1rem;',
-	'\tborder: 1px solid var(--border-color-medium);',
-	'\tborder-left: 3px solid var(--border-color-high);',
-	'\tborder-radius: 3px;',
+	'\tjustify-content: space-between;',
 	'}',
-	'.fttr-page .fttr-hero--on { border-left-color: var(--success-color-high, #00ac59); }',
-	'.fttr-page .fttr-hero--off { border-left-color: var(--border-color-high); }',
-	'.fttr-page .fttr-hero--warn { border-left-color: var(--warn-color-high, #efbd0b); }',
+	'.fttr-page .fttr-hero__main { flex: 1 1 17rem; min-width: 0; }',
 	'.fttr-page .fttr-hero__label {',
-	'\tfont-size: .72rem;',
-	'\tfont-weight: 600;',
-	'\tletter-spacing: .06em;',
-	'\tcolor: var(--text-color-medium);',
+	'\tfont-size: .8rem;',
+	'\tcolor: var(--muted-text);',
 	'}',
 	'.fttr-page .fttr-hero__value {',
 	'\tdisplay: flex;',
-	'\talign-items: center;',
 	'\tflex-wrap: wrap;',
-	'\tgap: .5rem;',
-	'\tmargin: .25rem 0 .35rem;',
-	'\tfont-size: 1.35rem;',
-	'\tfont-weight: 600;',
-	'\tline-height: 1.25;',
+	'\talign-items: center;',
+	'\tgap: .55rem;',
+	'\tmargin: .1rem 0 .45rem;',
+	'\tfont-size: 1.5rem;',
+	'\tfont-weight: 700;',
+	'\tline-height: 1.35;',
+	'\tcolor: var(--text-strong);',
 	'}',
 	'.fttr-page .fttr-hero__hint {',
-	'\tfont-size: .82rem;',
-	'\tline-height: 1.55;',
-	'\tcolor: var(--text-color-medium);',
+	'\tfont-size: .85rem;',
+	'\tline-height: 1.65;',
+	'\tcolor: var(--muted-text);',
+	'\tmax-width: 36rem;',
 	'}',
 	'',
-	'.fttr-page .fttr-badge {',
-	'\tdisplay: inline-block;',
-	'\tpadding: 1px 8px;',
-	'\tborder: 1px solid transparent;',
-	'\tborder-radius: 10px;',
+	'.fttr-page .fttr-stats {',
+	'\tdisplay: flex;',
+	'\tflex-wrap: wrap;',
+	'\tgap: .55rem;',
+	'}',
+	'.fttr-page .fttr-stat {',
+	'\tmin-width: 7.4rem;',
+	'\tmax-width: 11rem;',
+	'\tpadding: .55rem .75rem .6rem;',
+	'\tborder: 1px solid var(--border-color);',
+	'\tborder-radius: 9px;',
+	'\tbackground: var(--surface-muted);',
+	'}',
+	'.fttr-page .fttr-stat__label {',
 	'\tfont-size: .72rem;',
-	'\tfont-weight: 600;',
-	'\tline-height: 1.6;',
+	'\tline-height: 1.5;',
+	'\tcolor: var(--muted-text);',
+	'}',
+	'.fttr-page .fttr-stat__value {',
+	'\tmargin-top: .15rem;',
+	'\tfont-size: .9rem;',
+	'\tline-height: 1.5;',
+	'\tcolor: var(--text-color);',
+	'\toverflow: hidden;',
+	'\ttext-overflow: ellipsis;',
 	'\twhite-space: nowrap;',
 	'}',
-	'.fttr-page .fttr-badge--on {',
-	'\tbackground: var(--success-color-high, #00ac59);',
-	'\tborder-color: var(--success-color-high, #00ac59);',
-	'\tcolor: var(--on-success-color, #fff);',
-	'}',
-	'.fttr-page .fttr-badge--warn {',
-	'\tbackground: var(--warn-color-high, #efbd0b);',
-	'\tborder-color: var(--warn-color-high, #efbd0b);',
-	'\tcolor: var(--on-warn-color, #000);',
-	'}',
-	'.fttr-page .fttr-badge--plain {',
-	'\tborder-color: var(--border-color-low);',
-	'\tcolor: var(--text-color-medium);',
+	'.fttr-page .fttr-stat__value--mono {',
+	'\tfont-family: var(--font-mono, monospace);',
+	'\tfont-size: .85rem;',
 	'}',
 	'',
-	'.fttr-page .fttr-actions {',
+	'.fttr-page .fttr-pill {',
+	'\tdisplay: inline-block;',
+	'\tpadding: 1px 9px;',
+	'\tborder-radius: 999px;',
+	'\tfont-size: .74rem;',
+	'\tfont-weight: 600;',
+	'\tline-height: 1.7;',
+	'\twhite-space: nowrap;',
+	'\tbackground: rgba(45, 206, 137, .15);',
+	'\tcolor: var(--success);',
+	'\tbackground: color-mix(in srgb, var(--success) 15%, transparent);',
+	'\tcolor: color-mix(in srgb, var(--success) 55%, var(--text-strong));',
+	'}',
+	'.fttr-page .fttr-pill--warn {',
+	'\tbackground: rgba(251, 99, 64, .14);',
+	'\tcolor: var(--warning);',
+	'\tbackground: color-mix(in srgb, var(--warning) 14%, transparent);',
+	'\tcolor: color-mix(in srgb, var(--warning) 70%, var(--text-strong));',
+	'}',
+	'.fttr-page .fttr-pill--plain {',
+	'\tbackground: transparent;',
+	'\tborder: 1px solid var(--border-subtle);',
+	'\tcolor: var(--muted-text);',
+	'}',
+	'',
+	'.fttr-page .fttr-notice {',
+	'\tdisplay: flex;',
+	'\tflex-wrap: wrap;',
+	'\tgap: .6rem 1rem;',
+	'\talign-items: center;',
+	'\tjustify-content: space-between;',
+	'\tmargin: .9rem 0 0;',
+	'\tpadding: .7rem .9rem;',
+	'\tborder: 1px solid rgba(251, 99, 64, .3);',
+	'\tborder-left-width: 3px;',
+	'\tborder-radius: 10px;',
+	'\tbackground: rgba(251, 99, 64, .08);',
+	'\tborder-color: color-mix(in srgb, var(--warning) 32%, transparent);',
+	'\tbackground: color-mix(in srgb, var(--warning) 9%, transparent);',
+	'}',
+	'.fttr-page .fttr-notice__text {',
+	'\tflex: 1 1 16rem;',
+	'\tfont-size: .87rem;',
+	'\tline-height: 1.6;',
+	'\tcolor: var(--text-color);',
+	'}',
+	'.fttr-page .fttr-notice .cbi-button { margin: 0; }',
+	'',
+	'.fttr-page .fttr-alert {',
+	'\tmargin: 0 0 .9rem;',
+	'\tpadding: .6rem .8rem;',
+	'\tborder: 1px solid var(--border-subtle);',
+	'\tborder-left: 3px solid var(--warning);',
+	'\tborder-radius: 8px;',
+	'\tbackground: var(--surface-muted);',
+	'\tfont-size: .85rem;',
+	'\tline-height: 1.6;',
+	'\tcolor: var(--text-color);',
+	'}',
+	'',
+	'.fttr-page .fttr-form {',
+	'\tdisplay: grid;',
+	'\tgrid-template-columns: 5.5rem minmax(0, 1fr);',
+	'\tgap: .85rem 1rem;',
+	'\talign-items: start;',
+	'}',
+	'.fttr-page .fttr-form__label {',
+	'\tpadding-top: .45rem;',
+	'\tfont-size: .87rem;',
+	'\tline-height: 1.6;',
+	'\tcolor: var(--muted-text);',
+	'\ttext-align: right;',
+	'}',
+	'.fttr-page .fttr-form__control { min-width: 0; }',
+	'.fttr-page .fttr-form__control .cbi-input-select {',
+	'\twidth: 100%;',
+	'\tmax-width: 30rem;',
+	'\tbox-sizing: border-box;',
+	'}',
+	'.fttr-page .fttr-form__hint {',
+	'\tmargin-top: .4rem;',
+	'\tfont-size: .8rem;',
+	'\tline-height: 1.6;',
+	'\tcolor: var(--muted-text);',
+	'}',
+	'.fttr-page .fttr-check {',
+	'\tdisplay: inline-flex;',
+	'\tflex-wrap: wrap;',
+	'\talign-items: center;',
+	'\tgap: .5rem;',
+	'\tpadding-top: .35rem;',
+	'\tfont-size: .85rem;',
+	'\tline-height: 1.6;',
+	'\tcolor: var(--text-color);',
+	'\tcursor: pointer;',
+	'}',
+	'.fttr-page .fttr-form__actions {',
+	'\tgrid-column: 2 / 3;',
 	'\tdisplay: flex;',
 	'\tflex-wrap: wrap;',
 	'\tgap: .6rem;',
 	'\talign-items: center;',
+	'\tmargin-top: .35rem;',
 	'}',
-	'.fttr-page .fttr-actions .cbi-button { margin: 0; }',
-	'.fttr-page .fttr-actions__note {',
-	'\tflex: 1 1 16rem;',
-	'\tmin-width: 0;',
-	'\tfont-size: .82rem;',
-	'\tline-height: 1.55;',
-	'\tcolor: var(--text-color-medium);',
-	'}',
+	'.fttr-page .fttr-form__actions .cbi-button { margin: 0; }',
 	'',
-	'.fttr-page .fttr-rows { width: 100%; border-collapse: collapse; font-size: .85rem; }',
-	'.fttr-page .fttr-rows th,',
-	'.fttr-page .fttr-rows td {',
-	'\tpadding: .5rem .6rem;',
+	'.fttr-page .fttr-table {',
+	'\twidth: 100%;',
+	'\tborder-collapse: collapse;',
+	'\tfont-size: .85rem;',
+	'}',
+	'.fttr-page .fttr-table th,',
+	'.fttr-page .fttr-table td {',
+	'\tpadding: .62rem 1.15rem;',
+	'\tline-height: 1.6;',
 	'\ttext-align: left;',
 	'\tvertical-align: top;',
-	'\tborder-bottom: 1px solid var(--border-color-low);',
+	'\tborder-top: 1px solid var(--separator-color);',
+	'\tborder-top-color: color-mix(in srgb, var(--border-subtle) 80%, transparent);',
 	'}',
-	'.fttr-page .fttr-rows th {',
-	'\twidth: 12rem;',
-	'\tfont-weight: 500;',
-	'\tcolor: var(--text-color-medium);',
+	'.fttr-page .fttr-table tr:first-child th,',
+	'.fttr-page .fttr-table tr:first-child td { border-top: none; }',
+	'.fttr-page .fttr-table th {',
+	'\twidth: 9.5rem;',
+	'\tfont-weight: 400;',
+	'\tcolor: var(--muted-text);',
+	'\twhite-space: nowrap;',
 	'}',
-	'.fttr-page .fttr-rows tr:last-child th,',
-	'.fttr-page .fttr-rows tr:last-child td { border-bottom: none; }',
+	'.fttr-page .fttr-table td { color: var(--text-color); }',
 	'.fttr-page .fttr-mono {',
 	'\tfont-family: var(--font-mono, monospace);',
-	'\tfont-size: .85em;',
-	'\twhite-space: pre-wrap;',
+	'\tfont-size: .86em;',
 	'\tword-break: break-all;',
+	'\twhite-space: pre-wrap;',
 	'}',
-	'.fttr-page .fttr-notes {',
-	'\tmargin: .8rem 0 0;',
-	'\tpadding-left: 1.2rem;',
-	'\tfont-size: .85rem;',
-	'\tline-height: 1.7;',
-	'\tcolor: var(--text-color-medium);',
-	'}',
+	'.fttr-page .fttr-card--flush { padding: 0; overflow: hidden; }',
 	'',
-	'@media (max-width: 40rem) {',
-	'\t.fttr-page .fttr-rows th { display: block; width: auto; padding-bottom: 0; border-bottom: none; }',
-	'\t.fttr-page .fttr-rows td { display: block; padding-top: .15rem; }',
-	'\t.fttr-page .fttr-rows tr { display: block; border-bottom: 1px solid var(--border-color-low); }',
-	'\t.fttr-page .fttr-rows tr:last-child { border-bottom: none; }',
-	'\t.fttr-page .fttr-actions .cbi-button { flex: 1 1 100%; }',
+	'.fttr-page .fttr-notes {',
+	'\tmargin: 0;',
+	'\tpadding-left: 1.1rem;',
+	'\tfont-size: .84rem;',
+	'\tline-height: 1.75;',
+	'\tcolor: var(--muted-text);',
+	'}',
+	'.fttr-page .fttr-notes li + li { margin-top: .3rem; }',
+	'',
+	'@media (max-width: 48rem) {',
+	'\t.fttr-page .fttr-form { grid-template-columns: minmax(0, 1fr); gap: .45rem; }',
+	'\t.fttr-page .fttr-form__label { padding-top: 0; text-align: left; }',
+	'\t.fttr-page .fttr-form__actions { padding-left: 0; margin-top: .2rem; }',
+	'\t.fttr-page .fttr-stat { flex: 1 1 8rem; max-width: none; }',
+	'\t.fttr-page .fttr-table th, .fttr-page .fttr-table td { padding: .55rem .9rem; }',
+	'\t.fttr-page .fttr-table th {',
+	'\t\tdisplay: block;',
+	'\t\twidth: auto;',
+	'\t\tpadding-bottom: .1rem;',
+	'\t\tborder-top: none;',
+	'\t}',
+	'\t.fttr-page .fttr-table td { display: block; padding-top: .1rem; }',
+	'\t.fttr-page .fttr-table tr { display: block; border-top: 1px solid var(--separator-color); }',
+	'\t.fttr-page .fttr-table tr:first-child { border-top: none; }',
 	'}'
 ].join('\n');
 
-function badge(text, kind) {
-	return E('span', { 'class': 'fttr-badge fttr-badge--' + kind }, [ text ]);
-}
-
-function rows(pairs) {
-	return E('table', { 'class': 'fttr-rows' }, pairs.map(function(p) {
-		return E('tr', {}, [ E('th', {}, [ p[0] ]), E('td', {}, [ p[1] ]) ]);
-	}));
+function pill(text, kind) {
+	return E('span', { 'class': 'fttr-pill' + (kind ? ' fttr-pill--' + kind : '') }, [ text ]);
 }
 
 function mono(text) {
 	return E('span', { 'class': 'fttr-mono' }, [ text ]);
 }
 
+function stat(label, value, monoValue) {
+	return E('div', { 'class': 'fttr-stat' }, [
+		E('div', { 'class': 'fttr-stat__label' }, [ label ]),
+		E('div', { 'class': 'fttr-stat__value' + (monoValue ? ' fttr-stat__value--mono' : '') }, [ value ])
+	]);
+}
+
+function table(rows) {
+	return E('table', { 'class': 'fttr-table' }, rows.map(function(row) {
+		return E('tr', {}, [ E('th', {}, [ row[0] ]), E('td', {}, [ row[1] ]) ]);
+	}));
+}
+
+function confName(conf) {
+	return (conf || '').replace(/^#/, '');
+}
+
 function renderPage(data, handlers) {
 	var on = (data.variant === 'fttr');
+	var off = (data.variant === 'no-fttr');
 	var ready = (data.ready === true || data.ready === 1 || data.ready === '1');
 	var applied = (data.applied === true || data.applied === 1 || data.applied === '1');
-	var pending = ready && (data.selected === 'on' || data.selected === 'off') && !applied;
+	var pending = (data.selected === 'on' || data.selected === 'off') && !applied;
 
-	var hero = E('div', {
-		'class': 'fttr-hero ' + (on ? 'fttr-hero--on' : 'fttr-hero--off') +
-			(pending ? ' fttr-hero--warn' : '')
-	}, [
-		E('div', { 'style': 'flex:1 1 18rem;min-width:0' }, [
-			E('div', { 'class': 'fttr-hero__label' }, [ _('Downstream FTTR port') ]),
+	var selectedWord = { 'on': _('Port enabled'), 'off': _('Port disabled') }[data.selected] || _('Unknown');
+	var interfaceWord = on ? _('Interface present') : (off ? _('Interface absent') : _('Unknown'));
+
+	var hero = E('div', { 'class': 'fttr-card fttr-hero' }, [
+		E('div', { 'class': 'fttr-hero__main' }, [
+			E('div', { 'class': 'fttr-hero__label' }, [ _('Downstream FTTR status') ]),
 			E('div', { 'class': 'fttr-hero__value' }, [
-				E('span', {}, [ on ? _('Port present') : _('Port absent') ]),
-				badge(data.variant || _('unknown'), on ? 'on' : 'plain'),
-				pending ? badge(_('Takes effect after reboot'), 'warn') : E('span', {})
+				E('span', {}, [ on ? _('Port enabled') : (off ? _('Port disabled') : _('Unknown')) ]),
+				pending ? pill(_('Takes effect after reboot'), 'warn')
+					: (ready && applied ? pill(_('In effect')) : pill(_('Unavailable'), 'plain'))
 			]),
 			E('div', { 'class': 'fttr-hero__hint' }, [
 				on
-					? _('Booted with config-1: the device tree describes the downstream port, so the kernel created fttr0.')
-					: _('Booted with the no-FTTR configuration: the device tree has no downstream port, so there is no fttr0 at all.')
+					? _('The device tree describes the downstream port, so the kernel created fttr0. The FPGA and the downstream laser stay powered either way.')
+					: _('The device tree has no downstream port, so there is no fttr0 at all. The FPGA and the downstream laser stay powered either way.')
 			])
+		]),
+		E('div', { 'class': 'fttr-stats' }, [
+			stat(_('Running configuration'), (data.bootconf || _('Unknown')), true),
+			stat(_('Bootloader selection'), selectedWord),
+			stat(_('fttr0 interface'), interfaceWord)
 		])
 	]);
 
-	var btnOn = E('button', {
-		'class': 'btn cbi-button cbi-button-apply',
-		'disabled': (!ready || data.selected === 'on') ? '' : null,
-		'click': function(ev) { ev.preventDefault(); return handlers.set('on'); }
-	}, [ _('Turn on') ]);
+	var parts = [ hero ];
 
-	var btnOff = E('button', {
-		'class': 'btn cbi-button cbi-button-reset',
-		'disabled': (!ready || data.selected === 'off') ? '' : null,
-		'click': function(ev) { ev.preventDefault(); return handlers.set('off'); }
-	}, [ _('Turn off') ]);
+	if (pending) {
+		parts.push(E('div', { 'class': 'fttr-notice' }, [
+			E('div', { 'class': 'fttr-notice__text' }, [
+				_('Saved. The new configuration becomes active after a reboot.')
+			]),
+			E('button', {
+				'class': 'btn cbi-button cbi-button-apply',
+				'click': function(ev) { ev.preventDefault(); return handlers.reboot(); }
+			}, [ _('Reboot now') ])
+		]));
+	}
 
-	var note;
-	if (!ready)
-		note = _('Unavailable') + ': ' + (ERROR[data.reason] || data.reason);
-	else if (pending)
-		note = _('The bootloader will use the selected configuration on the next boot.');
-	else if (data.selected === 'unknown')
-		note = _('The selection in the U-Boot environment is neither configuration; pick one below.');
-	else
-		note = _('The configuration in effect already matches the selection.');
-
-	var actions = E('div', { 'class': 'fttr-actions' }, [
-		btnOn,
-		btnOff,
-		E('div', { 'class': 'fttr-actions__note' }, [ note ])
+	var force = E('input', { 'type': 'checkbox', 'id': 'fttr-force' });
+	var select = E('select', { 'class': 'cbi-input-select', 'id': 'fttr-conf' }, [
+		E('option', { 'value': 'on' }, [ _('Turn on (boot %s)').format(confName(data.conf_on)) ]),
+		E('option', { 'value': 'off' }, [ _('Turn off (boot %s)').format(confName(data.conf_off)) ])
 	]);
+	select.value = (data.selected === 'on' || data.selected === 'off') ? data.selected : 'on';
+
+	var save = E('button', {
+		'class': 'btn cbi-button cbi-button-apply',
+		'click': function(ev) {
+			ev.preventDefault();
+			return handlers.save(select.value, force.checked);
+		}
+	}, [ _('Save configuration') ]);
+
+	function refresh() {
+		var canForce = (data.reason === 'conf-missing');
+		var writable = ready || (canForce && force.checked);
+		save.disabled = !writable || (select.value === data.selected);
+		force.disabled = !canForce;
+	}
+
+	select.addEventListener('change', refresh);
+	force.addEventListener('change', refresh);
+
+	var formCard = E('div', { 'class': 'fttr-card' }, [
+		(!ready && data.reason && ERROR[data.reason])
+			? E('div', { 'class': 'fttr-alert' }, [ ERROR[data.reason] ]) : '',
+		E('div', { 'class': 'fttr-form' }, [
+			E('label', { 'class': 'fttr-form__label', 'for': 'fttr-conf' }, [ _('Configuration') ]),
+			E('div', { 'class': 'fttr-form__control' }, [
+				select,
+				(!ready && data.reason)
+					? E('div', { 'class': 'fttr-form__hint' }, [ _('Cannot switch right now, see the message above.') ])
+					: (data.selected === 'unknown'
+						? E('div', { 'class': 'fttr-form__hint' }, [ _('The selection in the U-Boot environment is neither configuration; pick one below.') ])
+						: (applied
+							? E('div', { 'class': 'fttr-form__hint' }, [ _('The configuration in effect already matches the selection.') ])
+							: E('div', { 'class': 'fttr-form__hint' }, [ _('The bootloader will use the selected configuration on the next boot.') ])))
+			]),
+			E('label', { 'class': 'fttr-form__label', 'for': 'fttr-force' }, [ _('Force') ]),
+			E('div', { 'class': 'fttr-form__control' }, [
+				E('label', { 'class': 'fttr-check', 'for': 'fttr-force' }, [
+					force,
+					E('span', {}, [ _('Skip the check that the target configuration exists in the FIT') ])
+				])
+			]),
+			E('div', { 'class': 'fttr-form__actions' }, [ save ])
+		])
+	]);
+
+	parts.push(E('h3', { 'class': 'fttr-section' }, [ _('Switch configuration') ]), formCard);
 
 	var envLabel = {
 		'ok': _('already stored, will be rewritten'),
@@ -236,48 +414,39 @@ function renderPage(data, handlers) {
 		'missing': _('volumes not found')
 	}[data.env] || data.env;
 
-	var diag = rows([
-		[ _('Device tree in use'), mono((data.variant || '?') + '  (' + (data.bootconf || _('(unreported)')) + ')') ],
-		[ _('Selection for next boot'), mono('fit_conf=' + (data.fit_conf || _('(empty)')) + (data.wired ? '' : '  [' + _('boot script not wired') + ']')) ],
-		[ _('Environment volumes'), mono(data.volumes + '  ' + data.env_size + ' B each') ],
-		[ _('Environment state'), mono(envLabel) ],
-		[ _('Configurations in the FIT'), mono(data.conf_on + ' / ' + data.conf_off) ]
-	]);
-
-	var notes = E('ul', { 'class': 'fttr-notes' }, [
-		E('li', {}, [ _('Both configurations are packed into the same FIT and share one kernel and one rootfs; only the device tree differs.') ]),
-		E('li', {}, [ _('Switching rewrites the U-Boot environment, which is read at boot time, so a reboot is required. Nothing is written to the FIT itself.') ]),
-		E('li', {}, [ _('The FIT volume is mapped read-only while the system runs (it carries the running rootfs), so the configuration cannot be changed in place from Linux.') ]),
-		E('li', {}, [ _('If the stored environment does not check out, U-Boot falls back to the one built into it, so a failed write can only mean that the switch did not happen.') ]),
-		E('li', {}, [ _('Only the Linux data path disappears. The FMCS FPGA and the downstream laser are initialised by the bootloader and stay powered either way.') ])
-	]);
-
-	var parts = [
-		hero,
-		E('div', { 'class': 'cbi-section' }, [ E('h3', {}, [ _('Control') ]), actions ])
-	];
-
-	if (pending) {
-		parts.push(E('div', { 'class': 'cbi-section' }, [
-			E('div', { 'class': 'alert-message warning' }, [
-				E('p', {}, [ _('Saved. The new configuration becomes active after a reboot.') ]),
-				E('button', {
-					'class': 'btn cbi-button cbi-button-apply',
-					'click': function(ev) { ev.preventDefault(); return handlers.reboot(); }
-				}, [ _('Reboot now') ])
+	parts.push(
+		E('h3', { 'class': 'fttr-section' }, [ _('Boot diagnostics') ]),
+		E('div', { 'class': 'fttr-card fttr-card--flush' }, [
+			table([
+				[ _('Device tree in use'), mono((data.variant || '?') + '  (' + (data.bootconf || _('(unreported)')) + ')') ],
+				[ _('Selection for next boot'), mono('fit_conf=' + (data.fit_conf || _('(empty)')) + (data.wired ? '' : '  [' + _('boot script not wired') + ']')) ],
+				[ _('Environment volumes'), mono(data.volumes + '  ' + data.env_size + ' B each') ],
+				[ _('Environment state'), mono(envLabel) ],
+				[ _('Configurations in the FIT'), mono(data.conf_on + ' / ' + data.conf_off) ]
 			])
-		]));
-	}
+		])
+	);
 
-	parts.push(E('div', { 'class': 'cbi-section' }, [ E('h3', {}, [ _('Boot diagnostics') ]), diag ]));
-	parts.push(E('div', { 'class': 'cbi-section' }, [ E('h3', {}, [ _('About this switch') ]), notes ]));
+	parts.push(
+		E('h3', { 'class': 'fttr-section' }, [ _('About this switch') ]),
+		E('div', { 'class': 'fttr-card' }, [
+			E('ul', { 'class': 'fttr-notes' }, [
+				E('li', {}, [ _('Both configurations are packed into the same FIT and share one kernel and one rootfs; only the device tree differs.') ]),
+				E('li', {}, [ _('Switching rewrites the U-Boot environment, which is read at boot time, so a reboot is required. Nothing is written to the FIT itself.') ]),
+				E('li', {}, [ _('The FIT volume is mapped read-only while the system runs (it carries the running rootfs), so the configuration cannot be changed in place from Linux.') ]),
+				E('li', {}, [ _('If the stored environment does not check out, U-Boot falls back to the one built into it, so a failed write can only mean that the switch did not happen.') ])
+			])
+		])
+	);
+
+	refresh();
 
 	return parts;
 }
 
 function renderError(err) {
-	return E('div', { 'class': 'cbi-section' }, [
-		E('div', { 'class': 'alert-message error' }, [ ERROR[err] || (_('Request failed') + ': ' + err) ])
+	return E('div', { 'class': 'fttr-card' }, [
+		E('div', { 'class': 'fttr-alert' }, [ ERROR[err] || (_('Request failed') + ': ' + err) ])
 	]);
 }
 
@@ -299,28 +468,46 @@ return view.extend({
 		}
 
 		var handlers = {
-			set: function(mode) {
-				Array.prototype.forEach.call(root.querySelectorAll('button'), function(b) { b.disabled = true; });
-				ui.showModal(null, [ E('p', { 'class': 'spinning' }, [ _('Saving…') ]) ]);
-				return callSetMode(mode).then(function(res) {
-					ui.hideModal();
-					if (!res || !res.ok)
-						throw new Error((res && res.error) || 'unknown');
-					return callStatus();
-				}).then(function(d) {
-					paint(d);
-					ui.addNotification(null, E('p', {}, [ _('Saved. Reboot to apply.') ]));
-				}).catch(function(e) {
-					ui.hideModal();
-					ui.addNotification(null, E('p', {}, [
-						ERROR[e.message] || (_('Request failed') + ': ' + e.message)
-					]), 'danger');
-					return callStatus().then(paint);
-				});
+			save: function(mode, force) {
+				var run = function() {
+					Array.prototype.forEach.call(root.querySelectorAll('button, select, input'), function(el) {
+						el.disabled = true;
+					});
+					return callSetMode(mode, force ? 1 : 0).then(function(res) {
+						if (!res || !res.ok)
+							throw new Error((res && res.error) || 'unknown');
+						return callStatus();
+					}).then(function(d) {
+						paint(d);
+						ui.addNotification(null, E('p', {}, [ _('Saved. Reboot to apply.') ]));
+					}).catch(function(e) {
+						ui.addNotification(null, E('p', {}, [
+							ERROR[e.message] || (_('Request failed') + ': ' + e.message)
+						]), 'danger');
+						return callStatus().then(paint);
+					});
+				};
+
+				if (force) {
+					return ui.showModal(_('Force write'), [
+						E('p', {}, [ _('The forced selection skips the check that the target configuration exists in the FIT. If it really is missing, the bootloader will stop at its prompt and the board has to be recovered over the serial console. Continue anyway?') ]),
+						E('div', { 'class': 'right' }, [
+							E('button', { 'class': 'btn', 'click': ui.hideModal }, [ _('Cancel') ]),
+							' ',
+							E('button', {
+								'class': 'btn cbi-button cbi-button-negative',
+								'click': function() { ui.hideModal(); run(); }
+							}, [ _('Continue') ])
+						])
+					]);
+				}
+
+				return run();
 			},
+
 			reboot: function() {
-				ui.showModal(null, [
-					E('p', {}, [ _('Reboot now?') ]),
+				ui.showModal(_('Reboot now?'), [
+					E('p', {}, [ _('The board reboots into the selected configuration. The page reloads in about a minute.') ]),
 					E('div', { 'class': 'right' }, [
 						E('button', { 'class': 'btn', 'click': ui.hideModal }, [ _('Cancel') ]),
 						' ',
