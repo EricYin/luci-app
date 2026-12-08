@@ -91,6 +91,12 @@ msgstr "下载当前环境变量"
 msgid "Downstream FTTR status"
 msgstr "下行 FTTR 状态"
 
+msgid "Downstream port off"
+msgstr "关闭下行网口"
+
+msgid "Downstream port on"
+msgstr "开启下行网口"
+
 msgid "Environment saved as %s"
 msgstr "环境变量已保存为 %s"
 
@@ -105,6 +111,9 @@ msgstr "环境变量卷"
 
 msgid "Environment written to %s (serial %d). Reboot to apply."
 msgstr "环境变量已写入 %s（序号 %d），重启后生效。"
+
+msgid "FIT configuration"
+msgstr "FIT 配置"
 
 msgid "FTTR Switch"
 msgstr "FTTR 开关"
@@ -289,12 +298,6 @@ msgstr "这版固件没法搬动环境变量：缺少 uboot-envtools 或 base64 
 msgid "This replaces the whole copy, including every variable the image carries."
 msgstr "这会整份替换，镜像里的每个变量都会被覆盖。"
 
-msgid "Turn off (boot %s)"
-msgstr "关闭（引导 %s）"
-
-msgid "Turn on (boot %s)"
-msgstr "开启（引导 %s）"
-
 msgid "Unavailable"
 msgstr "不可用"
 
@@ -377,4 +380,4 @@ msgid "valid, in use"
 msgstr "有效，正在使用"
 
 msgid "volumes not found"
-msgstr "未找到环境变量卷"
+msgstr "未找到环境变量卷""

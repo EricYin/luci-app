@@ -49,8 +49,6 @@ var callReboot = rpc.declare({
 	expect: { }
 });
 
-/* A raw image is 127 KiB, more than one ubus message should carry, so the
- * payload goes up in slices that are a multiple of four base64 characters. */
 var CHUNK = 24576;
 
 var ERROR = {
@@ -81,9 +79,6 @@ var ERROR = {
 	'ubus-error': _('The request did not reach the device.')
 };
 
-/* Presentation only, scoped to .fttr-page.  Everything is expressed with the
- * theme tokens so the page follows light and dark mode without a second
- * palette; the few tints mix those tokens instead of hardcoding colours. */
 var CSS = [
 	'.fttr-page { width: 100%; }',
 	'.fttr-page .fttr-section {',
@@ -229,26 +224,35 @@ var CSS = [
 	'',
 	'.fttr-page .fttr-form {',
 	'\tdisplay: grid;',
-	'\tgrid-template-columns: 5.5rem minmax(0, 1fr);',
-	'\tgap: .85rem 1rem;',
+	'\tgrid-template-columns: minmax(0, 1fr);',
+	'\tgap: .2rem;',
 	'\talign-items: start;',
 	'}',
 	'.fttr-page .fttr-form__label {',
-	'\tpadding-top: .45rem;',
-	'\tfont-size: .87rem;',
+	'\tpadding-top: 0;',
+	'\tfont-size: .85rem;',
 	'\tline-height: 1.6;',
 	'\tcolor: var(--muted-text);',
-	'\ttext-align: right;',
+	'\ttext-align: left;',
 	'}',
-	'.fttr-page .fttr-form__control { min-width: 0; }',
+	'.fttr-page .fttr-form__control {',
+	'\tmin-width: 0;',
+	'\tpadding-bottom: .85rem;',
+	'}',
 	'.fttr-page .fttr-form__control .cbi-input-select {',
 	'\twidth: 100%;',
 	'\tmax-width: 30rem;',
 	'\tbox-sizing: border-box;',
 	'}',
 	'.fttr-page .fttr-form__hint {',
-	'\tmargin-top: .4rem;',
+	'\tmargin-top: .3rem;',
 	'\tfont-size: .8rem;',
+	'\tline-height: 1.6;',
+	'\tcolor: var(--muted-text);',
+	'}',
+	'.fttr-page .fttr-form__meta {',
+	'\tmargin-top: .3rem;',
+	'\tfont-size: .78rem;',
 	'\tline-height: 1.6;',
 	'\tcolor: var(--muted-text);',
 	'}',
@@ -264,12 +268,12 @@ var CSS = [
 	'\tcursor: pointer;',
 	'}',
 	'.fttr-page .fttr-form__actions {',
-	'\tgrid-column: 2 / 3;',
+	'\tgrid-column: 1 / -1;',
 	'\tdisplay: flex;',
 	'\tflex-wrap: wrap;',
 	'\tgap: .6rem;',
 	'\talign-items: center;',
-	'\tmargin-top: .35rem;',
+	'\tmargin-top: .15rem;',
 	'}',
 	'.fttr-page .fttr-form__actions .cbi-button { margin: 0; }',
 	'.fttr-page .fttr-file { font-size: .85rem; max-width: 100%; }',
@@ -321,10 +325,21 @@ var CSS = [
 	'}',
 	'.fttr-page .fttr-notes li + li { margin-top: .3rem; }',
 	'',
+	'@media (min-width: 42rem) {',
+	'\t.fttr-page .fttr-form {',
+	'\t\tgrid-template-columns: 8rem minmax(0, 1fr);',
+	'\t\tgap: .85rem 1.2rem;',
+	'\t}',
+	'\t.fttr-page .fttr-form__label {',
+	'\t\tpadding-top: .45rem;',
+	'\t\ttext-align: right;',
+	'\t\twhite-space: nowrap;',
+	'\t}',
+	'\t.fttr-page .fttr-form__control { padding-bottom: 0; }',
+	'\t.fttr-page .fttr-form__actions { grid-column: 2 / 3; margin-top: .35rem; }',
+	'}',
+	'',
 	'@media (max-width: 48rem) {',
-	'\t.fttr-page .fttr-form { grid-template-columns: minmax(0, 1fr); gap: .45rem; }',
-	'\t.fttr-page .fttr-form__label { padding-top: 0; text-align: left; }',
-	'\t.fttr-page .fttr-form__actions { padding-left: 0; margin-top: .2rem; }',
 	'\t.fttr-page .fttr-stat { flex: 1 1 8rem; max-width: none; }',
 	'\t.fttr-page .fttr-table th, .fttr-page .fttr-table td { padding: .55rem .9rem; }',
 	'\t.fttr-page .fttr-table th {',
@@ -428,10 +443,20 @@ function renderPage(data, handlers, env) {
 
 	var force = E('input', { 'type': 'checkbox', 'id': 'fttr-force' });
 	var select = E('select', { 'class': 'cbi-input-select', 'id': 'fttr-conf' }, [
-		E('option', { 'value': 'on' }, [ _('Turn on (boot %s)').format(confName(data.conf_on)) ]),
-		E('option', { 'value': 'off' }, [ _('Turn off (boot %s)').format(confName(data.conf_off)) ])
+		E('option', { 'value': 'on' }, [ _('Downstream port on') ]),
+		E('option', { 'value': 'off' }, [ _('Downstream port off') ])
 	]);
 	select.value = (data.selected === 'on' || data.selected === 'off') ? data.selected : 'on';
+
+	function targetConf(mode) {
+		return confName(mode === 'off' ? data.conf_off : data.conf_on);
+	}
+
+	var metaValue = E('span', { 'class': 'fttr-mono' }, [ targetConf(select.value) ]);
+	var meta = E('div', { 'class': 'fttr-form__meta' }, [
+		_('FIT configuration') + ': ',
+		metaValue
+	]);
 
 	var save = E('button', {
 		'class': 'btn cbi-button cbi-button-apply',
@@ -446,6 +471,7 @@ function renderPage(data, handlers, env) {
 		var writable = ready || (canForce && force.checked);
 		save.disabled = !writable || (select.value === data.selected);
 		force.disabled = !canForce;
+		metaValue.textContent = targetConf(select.value);
 	}
 
 	select.addEventListener('change', refresh);
@@ -458,6 +484,7 @@ function renderPage(data, handlers, env) {
 			E('label', { 'class': 'fttr-form__label', 'for': 'fttr-conf' }, [ _('Configuration') ]),
 			E('div', { 'class': 'fttr-form__control' }, [
 				select,
+				meta,
 				(!ready && data.reason)
 					? E('div', { 'class': 'fttr-form__hint' }, [ _('Cannot switch right now, see the message above.') ])
 					: (data.selected === 'unknown'
@@ -479,8 +506,7 @@ function renderPage(data, handlers, env) {
 
 	parts.push(E('h3', { 'class': 'fttr-section' }, [ _('Switch configuration') ]), formCard);
 
-	/* --- environment backup / restore ------------------------------------ */
-
+	
 	var envWritable = truthy(data.can_upload);
 	var envRaw = truthy(data.can_raw);
 
@@ -597,9 +623,7 @@ function renderPage(data, handlers, env) {
 		report
 	]);
 
-	/* The <input type="file"> node is reused across repaints, so its change
-	 * handler lives in render() and only reads env from here. */
-	fmt.addEventListener('change', function() {
+		fmt.addEventListener('change', function() {
 		env.format = fmt.value;
 		env.checked = false;
 		env.report = null;
@@ -614,8 +638,7 @@ function renderPage(data, handlers, env) {
 		envCard
 	);
 
-	/* --- diagnostics ------------------------------------------------------ */
-
+	
 	var envLabel = {
 		'ok': _('valid, in use'),
 		'default': _('bad CRC: U-Boot is using the environment built into it'),
@@ -674,8 +697,7 @@ return view.extend({
 
 		var root = E('div', { 'class': 'fttr-page' });
 
-		/* Kept outside the render tree so the chosen file survives a repaint. */
-		var env = {
+				var env = {
 			file: null,
 			b64: '',
 			name: '',
@@ -698,9 +720,7 @@ return view.extend({
 				: renderError(d && d.error ? d.error : 'unknown'));
 		}
 
-		/* begin -> chunk... -> commit, because a raw image does not fit in one
-		 * ubus message. */
-		function transfer(format, dryrun) {
+				function transfer(format, dryrun) {
 			var total = Math.max(1, Math.ceil(env.b64.length / CHUNK));
 			var sent = 0;
 
@@ -900,8 +920,7 @@ return view.extend({
 			}
 		};
 
-		/* Attached once: the file input node survives every repaint. */
-		env.input.addEventListener('change', function() {
+				env.input.addEventListener('change', function() {
 			var f = env.input.files && env.input.files[0];
 			if (!f)
 				return;

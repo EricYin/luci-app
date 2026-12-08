@@ -1,32 +1,9 @@
 #!/bin/sh
-# SPDX-License-Identifier: Apache-2.0
-#
-# rpcd backend for luci-app-fttr-bootsel: picks the device tree the kernel boots
-# with by pointing U-Boot at one of the two configurations in the FIT.
-#
-#   fit_conf=#config-1                     -> fdt-1, describes the downstream port
-#   fit_conf=#an7581-h3c-hm2004-du-nofttr  -> no downstream port at all
-#
-# The variable lives in the redundant ubootenv / ubootenv2 UBI volumes and is
-# edited with fw_setenv, i.e. one key changed in the inactive copy, the way
-# saveenv does it.  A newer U-Boot spells the same thing bootconf=config-1, so
-# env_var() follows whatever boot_production actually reads.
-#
-# env_export and the env_upload_* trio move the whole environment in and out:
-#
-#   text  name=value per line, merged into the stored copy with fw_setenv -s
-#         (libubootenv parses it, so CRLF, blank lines and #comments are fine)
-#   raw   a complete 126976-byte image (crc32 + serial + data), written to the
-#         spare volume with ubiupdatevol; the serial is bumped so U-Boot picks
-#         it up, and the old content is put back if the copy does not read back.
-#
-# The payload travels as base64 chunks (begin / chunk / commit) because a raw
-# image is 127 KiB, more than a single ubus message is meant to carry.
 
 . /usr/share/libubox/jshn.sh
 
 CFG=/etc/fw_env.config
-ENV_SIZE=126976		# CONFIG_ENV_SIZE, one erase block per copy
+ENV_SIZE=126976
 NAME_ON='config-1'
 NAME_OFF='an7581-h3c-hm2004-du-nofttr'
 CONF_ON="#$NAME_ON"
@@ -37,8 +14,8 @@ ENV_B64=/tmp/fttr-bootsel-upload.b64
 ENV_IN=/tmp/fttr-bootsel-upload.bin
 ENV_TXT=/tmp/fttr-bootsel-upload.txt
 ENV_BAK=/tmp/fttr-bootsel-backup.bin
-LINE_MAX=2000		# libubootenv reads a script line at most 2048 bytes
-UPLOAD_MAX=400000	# base64 bytes accepted before decoding, ~300 KiB
+LINE_MAX=2000
+UPLOAD_MAX=400000
 
 reply_error() {
 	json_init
@@ -69,7 +46,6 @@ reply_result() {
 	json_dump
 }
 
-# /dev/ubi0_N holding the given volume name
 vol_dev() {
 	local d
 
@@ -98,13 +74,10 @@ env_value() {
 	fw_printenv -c "$CFG" -n "$1" 2>/dev/null
 }
 
-# stderr of a read, which is how fw_env says it is not using what is stored:
-# "Warning: Bad CRC, using default environment" or "Cannot open <volume>".
 fenv_warning() {
 	fw_printenv -c "$CFG" -n bootcmd 2>&1 >/dev/null | head -n 1
 }
 
-# The FIT header carries every node and configuration name as plain text.
 fit_has() {
 	local fd
 
@@ -120,8 +93,6 @@ bootconf() {
 	tr -d ' \0\n' < /proc/device-tree/chosen/u-boot,bootconf 2>/dev/null
 }
 
-# Which variable the boot script reads: $fit_conf on the firmware installed
-# here, #$bootconf on current U-Boot sources.
 env_var() {
 	case "$1" in
 		*'$fit_conf'*) echo fit_conf ;;
@@ -137,7 +108,6 @@ name_of() {
 	esac
 }
 
-# mode -> value to store, quoted the way this variable wants it
 value_of() {
 	if [ "$1" = fit_conf ]; then
 		echo "#$(name_of "$2")"
@@ -146,7 +116,6 @@ value_of() {
 	fi
 }
 
-# stored value -> mode
 mode_of() {
 	case "${1#\#}" in
 		"$NAME_ON") echo on ;;
@@ -155,7 +124,6 @@ mode_of() {
 	esac
 }
 
-# /proc/device-tree/variant -> mode
 mode_of_variant() {
 	case "$1" in
 		fttr) echo on ;;
@@ -164,24 +132,15 @@ mode_of_variant() {
 	esac
 }
 
-# --- environment volumes ---------------------------------------------------
-
-# Does this volume carry a readable environment on its own?  A one-entry
-# fw_env.config makes libubootenv treat it as a standalone copy, so the answer
-# is about that volume only and not about "whichever one wins".
 vol_readable() {
 	printf '/dev/ubi0:%s 0x0 0x%x 0x%x\n' "$1" "$ENV_SIZE" "$ENV_SIZE" > "$ENV_ONE_CFG"
 	[ -z "$(fw_printenv -c "$ENV_ONE_CFG" -n bootcmd 2>&1 >/dev/null)" ]
 }
 
-# byte 4 of a copy is its serial, 0xff on a volume nobody ever wrote
 vol_serial() {
 	dd if="$1" bs=1 skip=4 count=1 2>/dev/null | od -An -tu1 | tr -d ' \n'
 }
 
-# Pick where to write: the copy U-Boot is not using right now, with a serial
-# one higher, so the next boot prefers what we just stored.
-# echoes "<name> <dev> <serial> <other-serial>"
 env_target() {
 	local v1 v2 ok1=0 ok2=0 s1 s2 name dev base other
 
@@ -224,9 +183,6 @@ b64decode() {
 	fi
 }
 
-# Keep only usable "name=value" lines: CRLF, comments, blanks and anything
-# libubootenv would misparse are dropped or reported.
-# sets SAN_N (lines kept), SAN_BAD (lines dropped), SAN_ERR (first reason)
 sanitize_text() {
 	local line k n=0 bad=0 err=""
 
@@ -269,8 +225,6 @@ sanitize_text() {
 	SAN_ERR=$err
 }
 
-# $1 format, $2 vars, $3 added, $4 volume, $5 serial, $6 bootcmd,
-# $7 boot_production, $8 warnings (one per line)
 reply_upload() {
 	local w
 
@@ -296,8 +250,6 @@ reply_upload() {
 	json_dump
 	exit 0
 }
-
-# --- methods ---------------------------------------------------------------
 
 do_status() {
 	local v1 v2 vfd variant bc warn bp var cur sel ready reason applied env_state
@@ -326,8 +278,6 @@ do_status() {
 				bp=""
 				;;
 			*)
-				# fw_env fell back to the environment compiled
-				# into U-Boot, which is what the board boots with.
 				env_state=default
 				bp=$(env_value boot_production)
 				;;
@@ -403,7 +353,6 @@ do_set_mode() {
 	[ -n "$var" ] || reply_error boot-var-missing
 	want=$(value_of "$var" "$mode")
 
-	# Idempotent: leave the flash alone when the selection is already in place.
 	cur=$(env_value "$var")
 	if [ "$cur" = "$want" ]; then
 		reply_result "$mode"
@@ -414,13 +363,11 @@ do_set_mode() {
 
 	fw_setenv -c "$CFG" "$var" "$want" 2>/dev/null || reply_error write-failed
 
-	# fw_setenv writes the inactive copy; read back the way U-Boot will.
 	[ "$(env_value "$var")" = "$want" ] || reply_error verify-failed
 
 	reply_result "$mode"
 }
 
-# The stored environment as text, i.e. exactly what fw_setenv -s eats back.
 do_env_export() {
 	local text v1 v2
 
@@ -502,7 +449,6 @@ do_env_upload_commit() {
 		fmt=$format
 	fi
 
-	# --- whole image --------------------------------------------------------
 	if [ "$fmt" = raw ]; then
 		[ "$size" = "$ENV_SIZE" ] || \
 			reply_error_detail size-mismatch "$size bytes, expected $ENV_SIZE"
@@ -512,8 +458,6 @@ do_env_upload_commit() {
 		tgt=$(env_target) || reply_error volumes-missing
 		set -- $tgt; name=$1; dev=$2; serial=$3; other=$4
 
-		# CRC covers bytes 5..end only, so bumping the serial keeps the image
-		# self-consistent while telling U-Boot which copy is the newer one.
 		printf "\\$(printf '%03o' "$serial")" | \
 			dd of="$ENV_IN" bs=1 seek=4 count=1 conv=notrunc 2>/dev/null
 
@@ -521,8 +465,6 @@ do_env_upload_commit() {
 		bc=$(tail -c +6 "$ENV_IN" | strings -a | grep -m1 '^bootcmd=' | cut -d= -f2-)
 		bp=$(tail -c +6 "$ENV_IN" | strings -a | grep -m1 '^boot_production=' | cut -d= -f2-)
 
-		# An image without a boot command is exactly how a board ends up at
-		# the U-Boot prompt with no serial cable in reach.
 		[ -n "$bc" ] || reply_error_detail image-unbootable "the image carries no bootcmd"
 		[ -n "$bp" ] || reply_error_detail image-unbootable "the image carries no boot_production"
 
@@ -551,7 +493,6 @@ do_env_upload_commit() {
 			return 0
 		fi
 
-		# Keep what we are about to overwrite, so a bad image can be undone.
 		dd if="$dev" of="$ENV_BAK" bs=4096 2>/dev/null
 		ubiupdatevol "$dev" "$ENV_IN" 2>/dev/null || reply_error write-failed
 		sync
@@ -578,7 +519,6 @@ do_env_upload_commit() {
 		reply_upload raw "$n" 0 "$name" "$serial" "$bc" "$bp" "$err"
 	fi
 
-	# --- text ---------------------------------------------------------------
 	[ "$size" -lt $((ENV_SIZE - 5)) ] || \
 		reply_error_detail text-too-large \
 			"$size bytes, this environment holds $((ENV_SIZE - 5))"
@@ -588,15 +528,12 @@ do_env_upload_commit() {
 
 	[ "$SAN_N" -gt 0 ] || reply_error_detail no-variables "${SAN_ERR:-no name=value line found}"
 
-	# Dropping the boot chain is not a setting, it is a brick.
 	grep -q '^bootcmd=$' "$ENV_TXT" && reply_error_detail unbootable "bootcmd would be deleted"
 	grep -q '^boot_production=$' "$ENV_TXT" && \
 		reply_error_detail unbootable "boot_production would be deleted"
 
 	cur_warn=$(fenv_warning)
 	if [ -n "$cur_warn" ]; then
-		# fw_setenv would merge into the environment compiled into U-Boot,
-		# not into the one that is running.  Only a complete set is safe.
 		if ! grep -q '^bootcmd=' "$ENV_TXT" || ! grep -q '^boot_production=' "$ENV_TXT"; then
 			reply_error_detail env-invalid-partial \
 				"the stored environment does not check out, so only a complete set (bootcmd and boot_production included) can be written"
@@ -644,12 +581,9 @@ do_env_upload_commit() {
 		*[Ee]rror*|*[Ff]ailed*) reply_error_detail write-failed "$out" ;;
 	esac
 
-	# fw_setenv stores into the spare copy and bumps its serial, so reading
-	# through the two-entry config now shows the values we just wrote.
 	cur_warn=$(fenv_warning)
 	[ -z "$cur_warn" ] || reply_error_detail verify-failed "$cur_warn"
 
-	# The boot chain is what matters; check it came back the way it went in.
 	for n in bootcmd boot_production fit_conf bootconf; do
 		v="$(grep -m1 "^$n=" "$ENV_TXT" | cut -d= -f2-)"
 		[ -n "$v" ] || continue
