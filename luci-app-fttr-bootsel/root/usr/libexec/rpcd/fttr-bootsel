@@ -15,7 +15,7 @@ ENV_KEYS=/tmp/fttr-bootsel-upload.keys
 ENV_WARN=/tmp/fttr-bootsel-upload.warn
 ENV_CFG=/tmp/fttr-bootsel-fw_env.config
 LINE_MAX=2000
-UPLOAD_MAX=131072
+UPLOAD_MAX=60000
 
 reply_error() {
 	json_init
@@ -381,20 +381,21 @@ do_env_upload() {
 	has_tools || reply_error env-tools-missing
 
 	json_load "$(cat)"
-	json_get_var data data
 	json_get_var dryrun dryrun
 
 	case "$dryrun" in 1|true|yes|on) dryrun=1 ;; *) dryrun=0 ;; esac
 
-	[ -n "$data" ] || reply_error empty-upload
-	[ ${#data} -le $UPLOAD_MAX ] || \
-		reply_error_detail text-too-large \
-			"${#data} bytes, this environment holds $((ENV_SIZE - 5))"
+	json_get_var data data || \
+		reply_error_detail no-data \
+			"the request carried no text: it is either empty or past the $UPLOAD_MAX bytes one call can take"
 
 	printf '%s\n' "$data" | tr -d '\r' > "$ENV_RAW" || reply_error tmp-failed
 
 	size=$(wc -c < "$ENV_RAW")
 	[ "$size" -gt 0 ] || reply_error empty-upload
+	[ "$size" -le $UPLOAD_MAX ] || \
+		reply_error_detail text-too-large \
+			"$size bytes, at most $UPLOAD_MAX fit in one request"
 	[ "$size" -lt $((ENV_SIZE - 5)) ] || \
 		reply_error_detail text-too-large \
 			"$size bytes, this environment holds $((ENV_SIZE - 5))"

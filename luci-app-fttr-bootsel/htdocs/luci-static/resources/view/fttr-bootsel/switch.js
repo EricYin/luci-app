@@ -48,7 +48,8 @@ var ERROR = {
 	'unknown-method': _('Unknown method.'),
 	'upload-unsupported': _('No uboot-envtools on this build, so the environment can neither be read nor written.'),
 	'empty-upload': _('Nothing to upload: the text is empty.'),
-	'text-too-large': _('The text is larger than the environment.'),
+	'no-data': _('The request carried no text: it is either empty or past the 60000 bytes one request can take.'),
+	'text-too-large': _('The text is larger than one request can carry.'),
 	'no-variables': _('No name=value line was found in the text.'),
 	'unbootable': _('The text would delete the boot chain, so it was refused.'),
 	'env-invalid-partial': _('The stored environment does not check out, so only a complete set (with bootcmd and boot_production) can be written.'),
@@ -56,6 +57,29 @@ var ERROR = {
 	'tmp-failed': _('Could not write to /tmp.'),
 	'ubus-error': _('The request did not reach the device.')
 };
+
+var ENV_LIMIT = 60000;
+
+function utf8Bytes(s) {
+	var n = 0;
+
+	for (var i = 0; i < s.length; i++) {
+		var c = s.charCodeAt(i);
+
+		if (c < 0x80)
+			n += 1;
+		else if (c < 0x800)
+			n += 2;
+		else if (c >= 0xd800 && c <= 0xdbff) {
+			n += 4;
+			i++;
+		}
+		else
+			n += 3;
+	}
+
+	return n;
+}
 
 var CSS = [
 	'.fttr-page { width: 100%; }',
@@ -255,6 +279,8 @@ var CSS = [
 	'}',
 	'.fttr-page .fttr-form__actions .cbi-button { margin: 0; }',
 	'.fttr-page .fttr-file { font-size: .85rem; max-width: 100%; }',
+	'.fttr-page .fttr-size { margin-top: .3rem; font-variant-numeric: tabular-nums; }',
+	'.fttr-page .fttr-size.fttr-over { color: var(--warning, #b33); font-weight: 600; }',
 	'.fttr-page .fttr-text {',
 	'\twidth: 100%;',
 	'\tmax-width: 44rem;',
@@ -512,6 +538,21 @@ function renderPage(data, handlers, env) {
 	});
 	textArea.value = env.text || '';
 
+	var sizeHint = E('div', { 'class': 'fttr-form__hint fttr-size' });
+
+	function paintSize() {
+		var n = utf8Bytes(env.text || '');
+
+		sizeHint.textContent = _('%s of %s bytes').format(n, ENV_LIMIT);
+
+		if (n > ENV_LIMIT)
+			sizeHint.classList.add('fttr-over');
+		else
+			sizeHint.classList.remove('fttr-over');
+	}
+
+	paintSize();
+
 	var checkBtn = E('button', {
 		'class': 'btn cbi-button',
 		'click': function(ev) { ev.preventDefault(); return handlers.envCheck(); }
@@ -600,7 +641,8 @@ function renderPage(data, handlers, env) {
 				textArea,
 				E('div', { 'class': 'fttr-form__hint' }, [
 					_('One name=value per line. Variables you leave out keep their current value.')
-				])
+				]),
+				sizeHint
 			]),
 			E('label', { 'class': 'fttr-form__label', 'for': 'fttr-envfile' }, [ _('File') ]),
 			E('div', { 'class': 'fttr-form__control' }, [
@@ -620,6 +662,7 @@ function renderPage(data, handlers, env) {
 		env.report = null;
 		checkBtn.disabled = !envWritable || !env.text.trim();
 		writeBtn.disabled = true;
+		paintSize();
 		paintReport();
 	});
 
@@ -815,7 +858,16 @@ return view.extend({
 				if (!env.text.trim())
 					return;
 
+				var n = utf8Bytes(env.text);
+
 				env.checked = false;
+
+				if (n > ENV_LIMIT) {
+					env.report = { ok: false, error: 'text-too-large',
+						detail: _('%s bytes, at most %s fit in one request').format(n, ENV_LIMIT) };
+					paint(current);
+					return;
+				}
 
 				return transfer(true).then(function(res) {
 					env.report = res;

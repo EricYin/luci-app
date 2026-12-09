@@ -7,6 +7,12 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=1; plural=0;\n"
 
+msgid "%s bytes, at most %s fit in one request"
+msgstr "%s 字节，单次请求最多 %s 字节"
+
+msgid "%s of %s bytes"
+msgstr "%s / %s 字节"
+
 msgid "(+%d new)"
 msgstr "（新增 %d 条）"
 
@@ -238,6 +244,9 @@ msgstr "fit UBI 卷不存在。"
 msgid "The forced selection skips the check that the target configuration exists in the FIT. If it really is missing, the bootloader will stop at its prompt and the board has to be recovered over the serial console. Continue anyway?"
 msgstr "强制写入会跳过“目标配置存在于 FIT 中”的检查。如果该配置确实不存在，引导器会停在提示符，只能用串口接 U-Boot 控制台恢复。仍要继续吗？"
 
+msgid "The request carried no text: it is either empty or past the 60000 bytes one request can take."
+msgstr "请求里没有文本：要么是空的，要么超过了单次请求约 60000 字节的上限。"
+
 msgid "The request did not reach the device."
 msgstr "请求没有到达设备。"
 
@@ -250,8 +259,8 @@ msgstr "已存的环境变量校验不过，只能写入完整的一套（含 bo
 msgid "The switch changes one variable in the U-Boot environment, which is read at boot time, so a reboot is required. Nothing is written to the FIT itself."
 msgstr "切换只改动 U-Boot 环境里的一个变量，它只在启动时被读取，所以必须重启；FIT 本身不会被改写。"
 
-msgid "The text is larger than the environment."
-msgstr "文本比环境变量还大。"
+msgid "The text is larger than one request can carry."
+msgstr "文本超过单次请求能带的上限。"
 
 msgid "The text is merged into the stored copy, so uploading one name=value line changes just that variable."
 msgstr "文本是合并进已有的那份的，所以只传一行 name=value 就只改那一个变量。"
