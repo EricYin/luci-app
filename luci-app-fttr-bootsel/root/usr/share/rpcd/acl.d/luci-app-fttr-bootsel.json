@@ -8,8 +8,7 @@
 		},
 		"write": {
 			"ubus": {
-				"fttr-bootsel": [ "set_mode",
-					"env_upload_begin", "env_upload_chunk", "env_upload_commit" ],
+				"fttr-bootsel": [ "set_mode", "env_upload" ],
 				"system": [ "reboot" ]
 			}
 		}

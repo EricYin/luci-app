@@ -23,23 +23,10 @@ var callEnvExport = rpc.declare({
 	expect: { }
 });
 
-var callEnvBegin = rpc.declare({
+var callEnvUpload = rpc.declare({
 	object: 'fttr-bootsel',
-	method: 'env_upload_begin',
-	expect: { }
-});
-
-var callEnvChunk = rpc.declare({
-	object: 'fttr-bootsel',
-	method: 'env_upload_chunk',
-	params: [ 'data' ],
-	expect: { }
-});
-
-var callEnvCommit = rpc.declare({
-	object: 'fttr-bootsel',
-	method: 'env_upload_commit',
-	params: [ 'format', 'dryrun' ],
+	method: 'env_upload',
+	params: [ 'data', 'dryrun' ],
 	expect: { }
 });
 
@@ -48,8 +35,6 @@ var callReboot = rpc.declare({
 	method: 'reboot',
 	expect: { }
 });
-
-var CHUNK = 24576;
 
 var ERROR = {
 	'volumes-missing': _('The ubootenv / ubootenv2 UBI volumes are missing, so there is nowhere to store the selection.'),
@@ -61,20 +46,13 @@ var ERROR = {
 	'verify-failed': _('The environment was written but does not read back as expected; nothing else was changed.'),
 	'invalid-mode': _('Invalid mode.'),
 	'unknown-method': _('Unknown method.'),
-	'upload-unsupported': _('This build cannot move the environment: uboot-envtools or a base64 decoder is missing.'),
-	'no-decoder': _('No base64 decoder (base64 or openssl) on the device.'),
-	'empty-upload': _('The uploaded file is empty.'),
-	'upload-not-started': _('No upload in progress; select a file again.'),
-	'upload-too-large': _('The uploaded file is larger than this environment can hold.'),
-	'size-mismatch': _('A whole-image upload must be exactly the environment size; this one is not.'),
-	'image-unbootable': _('The image carries no boot command. Writing it would leave the board at the U-Boot prompt, so it was refused.'),
+	'upload-unsupported': _('No uboot-envtools on this build, so the environment can neither be read nor written.'),
+	'empty-upload': _('Nothing to upload: the text is empty.'),
 	'text-too-large': _('The text is larger than the environment.'),
-	'no-variables': _('No name=value line was found in the file.'),
-	'unbootable': _('The file would delete the boot chain, so it was refused.'),
+	'no-variables': _('No name=value line was found in the text.'),
+	'unbootable': _('The text would delete the boot chain, so it was refused.'),
 	'env-invalid-partial': _('The stored environment does not check out, so only a complete set (with bootcmd and boot_production) can be written.'),
 	'env-unreadable': _('The environment could not be read.'),
-	'serial-wrap': _('The copy was written but its serial is not higher than the other copy, so U-Boot still prefers the old one.'),
-	'ubiupdatevol-missing': _('ubiupdatevol is not installed, so a whole image cannot be written.'),
 	'tmp-failed': _('Could not write to /tmp.'),
 	'ubus-error': _('The request did not reach the device.')
 };
@@ -277,6 +255,15 @@ var CSS = [
 	'}',
 	'.fttr-page .fttr-form__actions .cbi-button { margin: 0; }',
 	'.fttr-page .fttr-file { font-size: .85rem; max-width: 100%; }',
+	'.fttr-page .fttr-text {',
+	'\twidth: 100%;',
+	'\tmax-width: 44rem;',
+	'\tbox-sizing: border-box;',
+	'\tfont-family: var(--font-mono, monospace);',
+	'\tfont-size: .82rem;',
+	'\tline-height: 1.55;',
+	'\tresize: vertical;',
+	'}',
 	'.fttr-page .fttr-report:empty { display: none; }',
 	'.fttr-page .fttr-report { margin-top: .9rem; }',
 	'.fttr-page .fttr-progress {',
@@ -383,16 +370,24 @@ function truthy(v) {
 	return v === true || v === 1 || v === '1';
 }
 
-function fileToBase64(file) {
+function fileToText(file) {
 	return new Promise(function(resolve, reject) {
 		var reader = new FileReader();
 		reader.onload = function() {
-			var s = String(reader.result || '');
-			var i = s.indexOf(',');
-			resolve({ b64: i >= 0 ? s.substring(i + 1) : s, size: file.size, name: file.name });
+			var buf = new Uint8Array(reader.result || new ArrayBuffer(0));
+			var out = '', i, b;
+			for (i = 0; i < buf.length; i++) {
+				b = buf[i];
+				if (b === 0 || b > 126 || (b < 32 && b !== 9 && b !== 10 && b !== 13)) {
+					reject(new Error('binary'));
+					return;
+				}
+				out += String.fromCharCode(b);
+			}
+			resolve(out);
 		};
 		reader.onerror = function() { reject(new Error('read-failed')); };
-		reader.readAsDataURL(file);
+		reader.readAsArrayBuffer(file);
 	});
 }
 
@@ -506,28 +501,22 @@ function renderPage(data, handlers, env) {
 
 	parts.push(E('h3', { 'class': 'fttr-section' }, [ _('Switch configuration') ]), formCard);
 
-	
 	var envWritable = truthy(data.can_upload);
-	var envRaw = truthy(data.can_raw);
 
-	var fmt = E('select', { 'class': 'cbi-input-select', 'id': 'fttr-envfmt' }, [
-		E('option', { 'value': 'auto' }, [ _('Auto-detect from the size') ]),
-		E('option', { 'value': 'text' }, [ _('Text, name=value per line') ]),
-		E('option', { 'value': 'raw' }, [
-			_('Whole image, %s bytes').format(data.env_size)
-		])
-	]);
-	fmt.value = env.format || 'auto';
-	if (!envRaw) {
-		var rawOpt = fmt.querySelector('option[value="raw"]');
-		if (rawOpt) rawOpt.disabled = true;
-	}
+	var textArea = E('textarea', {
+		'class': 'cbi-input-textarea fttr-text',
+		'id': 'fttr-envtext',
+		'rows': 10,
+		'spellcheck': 'false',
+		'placeholder': _('name=value, one per line')
+	});
+	textArea.value = env.text || '';
 
 	var checkBtn = E('button', {
 		'class': 'btn cbi-button',
 		'click': function(ev) { ev.preventDefault(); return handlers.envCheck(); }
-	}, [ _('Check file') ]);
-	checkBtn.disabled = !envWritable || !env.file;
+	}, [ _('Check') ]);
+	checkBtn.disabled = !envWritable || !env.text.trim();
 
 	var writeBtn = E('button', {
 		'class': 'btn cbi-button cbi-button-apply',
@@ -558,10 +547,7 @@ function renderPage(data, handlers, env) {
 		}
 
 		var rows = [
-			[ _('File'), mono(_('%s (%s bytes)').format(env.name, env.size)) ],
-			[ _('Detected as'), r.format === 'raw' ? _('Whole image') : _('Text, name=value per line') ],
 			[ _('Variables'), String(r.vars) + (r.added ? '  ' + _('(+%d new)').format(r.added) : '') ],
-			[ _('Would go to'), mono(r.volume + '   ' + _('serial %s').format(r.serial)) ],
 			[ _('bootcmd'), mono(r.bootcmd || _('(empty)')) ],
 			[ _('boot_production'), mono(r.boot_production || _('(empty)')) ]
 		];
@@ -575,7 +561,7 @@ function renderPage(data, handlers, env) {
 
 		dom.content(report, [
 			E('div', { 'class': 'fttr-form__hint' }, [
-				_('Nothing has been written yet. The check only parses the file.')
+				_('Nothing has been written yet. The check only parses the text.')
 			]),
 			table(rows)
 		]);
@@ -592,7 +578,12 @@ function renderPage(data, handlers, env) {
 
 	var envCard = E('div', { 'class': 'fttr-card' }, [
 		!envWritable
-			? E('div', { 'class': 'fttr-alert' }, [ ERROR['upload-unsupported'] ])
+			? E('div', {}, [
+				E('div', { 'class': 'fttr-alert' }, [ ERROR['upload-unsupported'] ]),
+				E('div', { 'class': 'fttr-form__hint', 'style': 'margin:0 0 .9rem' }, [
+					_('Install uboot-envtools from the package page, then reload this page.')
+				])
+			])
 			: E('div', { 'class': 'fttr-form__hint', 'style': 'margin:0 0 .9rem' }, [
 				_('The environment is what U-Boot reads before it boots: bootcmd, the boot chain and, on this board, the variable that picks the FIT configuration. Download it, change it in an editor, upload it back.')
 			]),
@@ -604,18 +595,18 @@ function renderPage(data, handlers, env) {
 					_('Saved as name=value text. Keep a copy before you upload anything.')
 				])
 			]),
+			E('label', { 'class': 'fttr-form__label', 'for': 'fttr-envtext' }, [ _('Content') ]),
+			E('div', { 'class': 'fttr-form__control' }, [
+				textArea,
+				E('div', { 'class': 'fttr-form__hint' }, [
+					_('One name=value per line. Variables you leave out keep their current value.')
+				])
+			]),
 			E('label', { 'class': 'fttr-form__label', 'for': 'fttr-envfile' }, [ _('File') ]),
 			E('div', { 'class': 'fttr-form__control' }, [
 				input,
 				E('div', { 'class': 'fttr-form__hint' }, [
-					_('A text file with one name=value per line, or a whole %s-byte image.').format(data.env_size)
-				])
-			]),
-			E('label', { 'class': 'fttr-form__label', 'for': 'fttr-envfmt' }, [ _('Format') ]),
-			E('div', { 'class': 'fttr-form__control' }, [
-				fmt,
-				E('div', { 'class': 'fttr-form__hint' }, [
-					_('Text is merged into the stored copy: variables you leave out stay as they are. An image replaces the copy as a whole.')
+					_('Plain text, one name=value per line. The file is read into the box above; nothing is written until you press Write.')
 				])
 			]),
 			E('div', { 'class': 'fttr-form__actions' }, [ checkBtn, writeBtn ])
@@ -623,12 +614,13 @@ function renderPage(data, handlers, env) {
 		report
 	]);
 
-		fmt.addEventListener('change', function() {
-		env.format = fmt.value;
+	textArea.addEventListener('input', function() {
+		env.text = textArea.value;
 		env.checked = false;
 		env.report = null;
-		paintReport();
+		checkBtn.disabled = !envWritable || !env.text.trim();
 		writeBtn.disabled = true;
+		paintReport();
 	});
 
 	paintReport();
@@ -666,9 +658,9 @@ function renderPage(data, handlers, env) {
 			E('ul', { 'class': 'fttr-notes' }, [
 				E('li', {}, [ _('Both configurations are packed into the same FIT and share one kernel and one rootfs; only the device tree differs.') ]),
 				E('li', {}, [ _('The switch changes one variable in the U-Boot environment, which is read at boot time, so a reboot is required. Nothing is written to the FIT itself.') ]),
-				E('li', {}, [ _('The write goes through fw_setenv, the same code U-Boot\'s saveenv uses: only the selected variable changes, and it lands in the spare copy, so the previous one stays as a fallback.') ]),
-				E('li', {}, [ _('Uploads never touch the copy that is in use: they replace the spare one, bump its serial and read it back, and put the old content back if that fails.') ]),
-				E('li', {}, [ _('A text upload is merged, so it can change a single variable. A whole image replaces everything, including ethaddr and other board data, which is why it is worth thinking twice before restoring an image from another machine.') ]),
+				E('li', {}, [ _('The write goes through fw_setenv, the same code U-Boot\'s saveenv uses: only the variables in the text change, and they land in the spare copy, so the previous one stays as a fallback.') ]),
+				E('li', {}, [ _('The text is merged into the stored copy, so uploading one name=value line changes just that variable.') ]),
+				E('li', {}, [ _('The upload is plain text and needs nothing but fw_setenv on the device, so it also works on builds without base64 or openssl.') ]),
 				E('li', {}, [ _('The FIT volume is mapped read-only while the system runs (it carries the running rootfs), so the configuration cannot be changed in place from Linux.') ]),
 				E('li', {}, [ _('If the stored environment does not check out, U-Boot falls back to the one built into it, so a failed write can only mean that the switch did not happen.') ])
 			])
@@ -697,18 +689,15 @@ return view.extend({
 
 		var root = E('div', { 'class': 'fttr-page' });
 
-				var env = {
-			file: null,
-			b64: '',
+		var env = {
+			text: '',
 			name: '',
-			size: 0,
-			format: 'auto',
 			report: null,
 			checked: false,
 			busy: false,
 			progress: '',
 			input: E('input', { 'type': 'file', 'id': 'fttr-envfile',
-				'accept': '.txt,.env,.img,.bin,text/plain,application/octet-stream' })
+				'accept': '.txt,.env,text/plain' })
 		};
 
 		var current = data;
@@ -720,38 +709,12 @@ return view.extend({
 				: renderError(d && d.error ? d.error : 'unknown'));
 		}
 
-				function transfer(format, dryrun) {
-			var total = Math.max(1, Math.ceil(env.b64.length / CHUNK));
-			var sent = 0;
-
+		function transfer(dryrun) {
 			env.busy = true;
-			env.progress = _('Uploading…');
+			env.progress = dryrun ? _('Checking…') : _('Writing…');
 			paintReportSafely();
 
-			return callEnvBegin().then(function(res) {
-				if (!res || !res.ok)
-					throw new Error((res && res.error) || 'ubus-error');
-
-				function step() {
-					if (sent >= total)
-						return Promise.resolve();
-					var part = env.b64.substring(sent * CHUNK, (sent + 1) * CHUNK);
-					sent++;
-					env.progress = _('Uploading… %d/%d').format(sent, total);
-					paintReportSafely();
-					return callEnvChunk(part).then(function(r) {
-						if (!r || !r.ok)
-							throw new Error((r && r.error) || 'ubus-error');
-						return step();
-					});
-				}
-
-				return step();
-			}).then(function() {
-				env.progress = dryrun ? _('Checking…') : _('Writing…');
-				paintReportSafely();
-				return callEnvCommit(format, dryrun ? 1 : 0);
-			}).then(function(res) {
+			return callEnvUpload(env.text, dryrun ? 1 : 0).then(function(res) {
 				env.busy = false;
 				return res;
 			}).catch(function(e) {
@@ -848,14 +811,13 @@ return view.extend({
 				});
 			},
 
-			envCheck: function(format) {
-				if (!env.file)
+			envCheck: function() {
+				if (!env.text.trim())
 					return;
 
-				env.format = format || env.format || 'auto';
 				env.checked = false;
 
-				return transfer(env.format, true).then(function(res) {
+				return transfer(true).then(function(res) {
 					env.report = res;
 					env.checked = truthy(res && res.ok);
 					paint(current);
@@ -870,10 +832,8 @@ return view.extend({
 				var warnings = (r.warnings || []).filter(function(w) { return typeof w === 'string' && w.length; });
 
 				return ui.showModal(_('Write the U-Boot environment'), [
-					E('p', {}, [ _('The file is written into the spare copy of the environment, its serial is bumped, and the copy is read back afterwards. The copy in use is not touched.') ]),
-					(r.format === 'raw')
-						? E('p', {}, [ _('This replaces the whole copy, including every variable the image carries.') ])
-						: E('p', {}, [ _('Variables the file does not mention keep their current value.') ]),
+					E('p', {}, [ _('The variables in the text are written into the spare copy of the environment, its serial is bumped, and the copy is read back afterwards. The copy in use is not touched.') ]),
+					E('p', {}, [ _('Variables the text does not mention keep their current value.') ]),
 					warnings.length ? E('div', { 'class': 'fttr-alert' }, [
 						E('ul', { 'class': 'fttr-notes' }, warnings.map(function(w) { return E('li', {}, [ w ]); }))
 					]) : '',
@@ -887,7 +847,7 @@ return view.extend({
 								if (env.busy)
 									return;
 								ui.hideModal();
-								return transfer(env.format, false).then(function(res) {
+								return transfer(false).then(function(res) {
 									if (!res || !res.ok) {
 										env.report = res;
 										env.checked = false;
@@ -900,14 +860,10 @@ return view.extend({
 									}
 
 									ui.addNotification(null, E('p', {}, [
-										_('Environment written to %s (serial %d). Reboot to apply.').format(res.volume, res.serial)
+										_('Environment written. Reboot to apply.')
 									]));
 
 									env.input.value = '';
-									env.file = null;
-									env.b64 = '';
-									env.name = '';
-									env.size = 0;
 									env.report = null;
 									env.checked = false;
 
@@ -920,21 +876,26 @@ return view.extend({
 			}
 		};
 
-				env.input.addEventListener('change', function() {
+		env.input.addEventListener('change', function() {
 			var f = env.input.files && env.input.files[0];
 			if (!f)
 				return;
 
-			env.file = f;
 			env.checked = false;
 			env.report = null;
 
-			return fileToBase64(f).then(function(res) {
-				env.b64 = res.b64;
-				env.name = res.name;
-				env.size = res.size;
-				return handlers.envCheck(env.format);
+			return fileToText(f).then(function(text) {
+				env.text = text;
+				env.name = f.name;
+				return handlers.envCheck();
 			}).catch(function(e) {
+				if (e.message === 'binary') {
+					ui.addNotification(null, E('p', {}, [
+						_('This file is not plain text. Only name=value text can be uploaded; a whole image needs tools this build may not have.')
+					]), 'danger');
+					env.input.value = '';
+					return;
+				}
 				ui.addNotification(null, E('p', {}, [
 					_('Could not read the file') + ': ' + (e.message || e)
 				]), 'danger');

@@ -7,9 +7,6 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=1; plural=0;\n"
 
-msgid "%s (%s bytes)"
-msgstr "%s（%s 字节）"
-
 msgid "(+%d new)"
 msgstr "（新增 %d 条）"
 
@@ -22,20 +19,8 @@ msgstr "（ubootenv / ubootenv2）"
 msgid "(unreported)"
 msgstr "（未上报）"
 
-msgid "A text file with one name=value per line, or a whole %s-byte image."
-msgstr "文本文件每行一条 name=value，也可以是完整的 %s 字节镜像。"
-
-msgid "A text upload is merged, so it can change a single variable. A whole image replaces everything, including ethaddr and other board data, which is why it is worth thinking twice before restoring an image from another machine."
-msgstr "文本上传是合并的，可以只改一个变量。整卷镜像则整份替换，连 ethaddr 等板级数据一起覆盖，所以从别的机器恢复镜像前要想清楚。"
-
-msgid "A whole-image upload must be exactly the environment size; this one is not."
-msgstr "整卷镜像必须正好等于环境变量的大小，这份文件不是。"
-
 msgid "About this switch"
 msgstr "关于本开关"
-
-msgid "Auto-detect from the size"
-msgstr "按文件大小自动判断"
 
 msgid "Backup"
 msgstr "备份"
@@ -55,8 +40,8 @@ msgstr "取消"
 msgid "Cannot switch right now, see the message above."
 msgstr "当前无法切换，原因见上方提示。"
 
-msgid "Check file"
-msgstr "检查文件"
+msgid "Check"
+msgstr "检查"
 
 msgid "Checking…"
 msgstr "检查中…"
@@ -66,6 +51,9 @@ msgstr "配置"
 
 msgid "Configurations in the FIT"
 msgstr "FIT 里的配置"
+
+msgid "Content"
+msgstr "内容"
 
 msgid "Continue"
 msgstr "继续"
@@ -78,9 +66,6 @@ msgstr "无法读取文件"
 
 msgid "Could not write to /tmp."
 msgstr "无法写入 /tmp。"
-
-msgid "Detected as"
-msgstr "识别为"
 
 msgid "Device tree in use"
 msgstr "正在使用的设备树"
@@ -109,8 +94,8 @@ msgstr "环境变量"
 msgid "Environment volumes"
 msgstr "环境变量卷"
 
-msgid "Environment written to %s (serial %d). Reboot to apply."
-msgstr "环境变量已写入 %s（序号 %d），重启后生效。"
+msgid "Environment written. Reboot to apply."
+msgstr "环境变量已写入。重启后生效。"
 
 msgid "FIT configuration"
 msgstr "FIT 配置"
@@ -127,9 +112,6 @@ msgstr "强制"
 msgid "Force write"
 msgstr "强制写入"
 
-msgid "Format"
-msgstr "格式"
-
 msgid "If the boot chain ends up wrong, the board stops at the U-Boot prompt and needs a serial console. Keep the downloaded backup."
 msgstr "万一启动链被写坏，设备会停在 U-Boot 提示符，只能靠串口恢复。请保留下载的备份。"
 
@@ -138,6 +120,9 @@ msgstr "已存的环境校验不过时，U-Boot 会退回它内置的那一份�
 
 msgid "In effect"
 msgstr "已生效"
+
+msgid "Install uboot-envtools from the package page, then reload this page."
+msgstr "到“软件包”页面装上 uboot-envtools，然后刷新本页。"
 
 msgid "Interface absent"
 msgstr "不存在"
@@ -148,20 +133,26 @@ msgstr "存在"
 msgid "Invalid mode."
 msgstr "无效的模式。"
 
-msgid "No base64 decoder (base64 or openssl) on the device."
-msgstr "设备上没有 base64 解码器（base64 或 openssl）。"
+msgid "No name=value line was found in the text."
+msgstr "文本里没有找到 name=value 形式的行。"
 
-msgid "No name=value line was found in the file."
-msgstr "文件里没有找到 name=value 行。"
+msgid "No uboot-envtools on this build, so the environment can neither be read nor written."
+msgstr "这版固件没装 uboot-envtools，环境变量读不了也写不了。"
 
-msgid "No upload in progress; select a file again."
-msgstr "没有正在进行的上传，请重新选择文件。"
+msgid "Nothing has been written yet. The check only parses the text."
+msgstr "还没有写入任何东西，检查只是把文本解析一遍。"
 
-msgid "Nothing has been written yet. The check only parses the file."
-msgstr "还没有写入任何内容，检查只解析文件。"
+msgid "Nothing to upload: the text is empty."
+msgstr "没有可上传的内容：文本是空的。"
+
+msgid "One name=value per line. Variables you leave out keep their current value."
+msgstr "每行一条 name=value。没写到的变量保持当前值。"
 
 msgid "One of the two FIT configurations was not found in the running FIT. Writing a selection that does not exist would leave the board at the bootloader prompt, so it was refused."
 msgstr "正在运行的 FIT 里找不到其中一个配置。写入一个不存在的选择会让设备停在引导器提示符，因此拒绝切换。"
+
+msgid "Plain text, one name=value per line. The file is read into the box above; nothing is written until you press Write."
+msgstr "纯文本，每行一条 name=value。选中后读入上面的文本框，按下“写入”之前不会有任何改动。"
 
 msgid "Port disabled"
 msgstr "已关闭"
@@ -211,12 +202,6 @@ msgstr "切换配置"
 msgid "Takes effect after reboot"
 msgstr "重启后生效"
 
-msgid "Text is merged into the stored copy: variables you leave out stay as they are. An image replaces the copy as a whole."
-msgstr "文本会合并进已存的那一份：没提到的变量保持原值。镜像则整份替换。"
-
-msgid "Text, name=value per line"
-msgstr "文本，每行 name=value"
-
 msgid "The FIT volume is mapped read-only while the system runs (it carries the running rootfs), so the configuration cannot be changed in place from Linux."
 msgstr "运行期 FIT 卷是只读映射（它承载运行中的 rootfs），所以无法从 Linux 就地改配置。"
 
@@ -231,9 +216,6 @@ msgstr "引导器将在下次启动时使用所选配置。"
 
 msgid "The configuration in effect already matches the selection."
 msgstr "当前生效的配置与所选一致。"
-
-msgid "The copy was written but its serial is not higher than the other copy, so U-Boot still prefers the old one."
-msgstr "副本已写入，但序号没有高于另一份，U-Boot 仍会优先用旧的那份。"
 
 msgid "The device tree describes the downstream port, so the kernel created fttr0. The FPGA and the downstream laser stay powered either way."
 msgstr "设备树里有下行口，内核因此创建了 fttr0。无论开关状态如何，FPGA 与下行光口都保持上电。"
@@ -250,20 +232,11 @@ msgstr "环境变量是 U-Boot 启动前读取的那份数据：bootcmd、启动
 msgid "The environment was written but does not read back as expected; nothing else was changed."
 msgstr "环境变量已写入，但回读结果不符；其他内容没有改动。"
 
-msgid "The file is written into the spare copy of the environment, its serial is bumped, and the copy is read back afterwards. The copy in use is not touched."
-msgstr "文件写进环境变量的备用副本，序号加一，随后回读校验。正在使用的那一份不会被碰。"
-
-msgid "The file would delete the boot chain, so it was refused."
-msgstr "这个文件会删掉启动链，因此已拒绝。"
-
 msgid "The fit UBI volume is missing."
 msgstr "fit UBI 卷不存在。"
 
 msgid "The forced selection skips the check that the target configuration exists in the FIT. If it really is missing, the bootloader will stop at its prompt and the board has to be recovered over the serial console. Continue anyway?"
 msgstr "强制写入会跳过“目标配置存在于 FIT 中”的检查。如果该配置确实不存在，引导器会停在提示符，只能用串口接 U-Boot 控制台恢复。仍要继续吗？"
-
-msgid "The image carries no boot command. Writing it would leave the board at the U-Boot prompt, so it was refused."
-msgstr "镜像里没有启动命令，写进去会让设备停在 U-Boot 提示符，因此已拒绝。"
 
 msgid "The request did not reach the device."
 msgstr "请求没有到达设备。"
@@ -280,23 +253,26 @@ msgstr "切换只改动 U-Boot 环境里的一个变量，它只在启动时被�
 msgid "The text is larger than the environment."
 msgstr "文本比环境变量还大。"
 
+msgid "The text is merged into the stored copy, so uploading one name=value line changes just that variable."
+msgstr "文本是合并进已有的那份的，所以只传一行 name=value 就只改那一个变量。"
+
+msgid "The text would delete the boot chain, so it was refused."
+msgstr "这段文本会删掉引导链，已拒绝。"
+
 msgid "The ubootenv / ubootenv2 UBI volumes are missing, so there is nowhere to store the selection."
 msgstr "ubootenv / ubootenv2 这两个 UBI 卷不存在，没有地方存放选择。"
 
-msgid "The uploaded file is empty."
-msgstr "上传的文件是空的。"
+msgid "The upload is plain text and needs nothing but fw_setenv on the device, so it also works on builds without base64 or openssl."
+msgstr "上传走纯文本，设备上只要有 fw_setenv 就行，没有 base64 或 openssl 的固件也能用。"
 
-msgid "The uploaded file is larger than this environment can hold."
-msgstr "上传的文件超出了这份环境变量的容量。"
+msgid "The variables in the text are written into the spare copy of the environment, its serial is bumped, and the copy is read back afterwards. The copy in use is not touched."
+msgstr "文本里的变量会写进备用那一份环境变量，序号加一，写完再读回来核对。正在用的那份不动。"
 
-msgid "The write goes through fw_setenv, the same code U-Boot's saveenv uses: only the selected variable changes, and it lands in the spare copy, so the previous one stays as a fallback."
-msgstr "写入走 fw_setenv，与 U-Boot 自己 saveenv 用的是同一份代码：只改所选的那个变量，并且写进备用那一份，原来那份仍可回退。"
+msgid "The write goes through fw_setenv, the same code U-Boot's saveenv uses: only the variables in the text change, and they land in the spare copy, so the previous one stays as a fallback."
+msgstr "写入走 fw_setenv，与 U-Boot 自己 saveenv 用的是同一份代码：只改文本里的变量，并且写进备用那一份，原来那份仍可回退。"
 
-msgid "This build cannot move the environment: uboot-envtools or a base64 decoder is missing."
-msgstr "这版固件没法搬动环境变量：缺少 uboot-envtools 或 base64 解码器。"
-
-msgid "This replaces the whole copy, including every variable the image carries."
-msgstr "这会整份替换，镜像里的每个变量都会被覆盖。"
+msgid "This file is not plain text. Only name=value text can be uploaded; a whole image needs tools this build may not have."
+msgstr "这个文件不是纯文本。只能上传 name=value 文本；整卷镜像需要这版固件未必带的工具。"
 
 msgid "Unavailable"
 msgstr "不可用"
@@ -307,35 +283,17 @@ msgstr "未知"
 msgid "Unknown method."
 msgstr "未知的方法。"
 
-msgid "Uploading…"
-msgstr "上传中…"
-
-msgid "Uploading… %d/%d"
-msgstr "上传中… %d/%d"
-
-msgid "Uploads never touch the copy that is in use: they replace the spare one, bump its serial and read it back, and put the old content back if that fails."
-msgstr "上传永远不会碰正在使用的那一份：替换备用副本、序号加一、回读校验，失败就把旧内容放回去。"
-
 msgid "Variables"
 msgstr "变量"
 
-msgid "Variables the file does not mention keep their current value."
-msgstr "文件里没提到的变量保持当前值。"
+msgid "Variables the text does not mention keep their current value."
+msgstr "文本里没提到的变量保持当前值。"
 
 msgid "Warnings"
 msgstr "警告"
 
-msgid "Whole image"
-msgstr "整卷镜像"
-
-msgid "Whole image, %s bytes"
-msgstr "整卷镜像，%s 字节"
-
 msgid "Working…"
 msgstr "处理中…"
-
-msgid "Would go to"
-msgstr "将写入"
 
 msgid "Write"
 msgstr "写入"
@@ -361,14 +319,17 @@ msgstr "校验失败：U-Boot 正在用它内置的那一份"
 msgid "boot script not wired"
 msgstr "启动脚本未接入"
 
+msgid "boot_production"
+msgstr "boot_production"
+
+msgid "bootcmd"
+msgstr "bootcmd"
+
 msgid "fttr0 interface"
 msgstr "fttr0 网卡"
 
-msgid "serial %s"
-msgstr "序号 %s"
-
-msgid "ubiupdatevol is not installed, so a whole image cannot be written."
-msgstr "未安装 ubiupdatevol，无法写入整卷镜像。"
+msgid "name=value, one per line"
+msgstr "name=value，每行一条"
 
 msgid "uboot-envtools is not installed"
 msgstr "未安装 uboot-envtools"
@@ -380,4 +341,4 @@ msgid "valid, in use"
 msgstr "有效，正在使用"
 
 msgid "volumes not found"
-msgstr "未找到环境变量卷""
+msgstr "未找到环境变量卷\""
